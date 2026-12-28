@@ -7,16 +7,17 @@ import {
   actionHash, commitSeed, MODES, MOVE_TYPES, RESULT_TYPES, moveDigest, nextHead, replayLog, resultDigest, viewGreedy, ZERO32, ZERO_ADDRESS,
   type Delegation, type MatchLog, type MatchSnapshot, type MatchSummary, type Mode,
 } from '@forkfall/sdk';
-import { recoverAddress, type Address, type Hex, type TypedDataDomain } from 'viem';
+import { isErc8010Signature, recoverAddress, type Address, type Hex, type TypedDataDomain } from 'viem';
 import { CHALLENGE_REVEAL_MS, Challenges } from './lobby/challenges.ts';
 import { LeagueCharges } from './lobby/league.ts';
 import { Matchmaker } from './lobby/matchmaking.ts';
 import {
-  ApiError, archivedSeats,
+  ApiError, archivedSeats, isBytes32,
   type ArchivedMatch, type ArchiveSummary, type BotKind, type Challenge, type LobbyOptions, type Match, type SavedLobby,
   type SavedMatch, type Seatholder,
 } from './lobby/types.ts';
-import type { RefereeSettler } from './chain.ts';
+import { forLog, publicError, type RefereeSettler } from './chain.ts';
+import { isSignature, walletSignature } from './signature.ts';
 import type { LiveBus } from './live.ts';
 
 // The lobby's parts live in ./lobby/; everything is re-exported here, so importers keep using './lobby.ts'.
@@ -26,6 +27,8 @@ export { CHALLENGE_REVEAL_MS, CHALLENGE_TTL_MS, MAX_INCOMING_CHALLENGES, MAX_OPE
 
 /** A charged league match still unsettled this long after it ended is cancelled and its fees refunded. */
 export const LEAGUE_SETTLE_TIMEOUT_MS = 6 * 60 * 60_000;
+/** A fully signed match its players haven't settled is looked after this long (see refereeMustSettle). */
+const SETTLE_WATCH_MS = 7 * 24 * 60 * 60_000;
 
 /**
  * The referee. Runs the one rules engine, verifies each EIP-712-signed move against the
@@ -82,6 +85,7 @@ export class Lobby {
   private async resolveDeck(address: Address, mode: Mode, race: Race, deck?: number[], deckId?: Hex) {
     const ranked = mode !== 'casual';
     if (!RACES.includes(race)) throw new ApiError(400, 'unknown race');
+    if (deckId && !isBytes32(deckId)) throw new ApiError(400, 'deckId must be 32 bytes in hex (0x…)');
     if (deckId && this.opts.chain.online) {
       const d = await this.opts.chain.deck(deckId, address, ranked);
       if (!d) throw new ApiError(400, 'deck not registered to you, no longer owned, or not ranked-legal');
@@ -89,6 +93,7 @@ export class Lobby {
       return { deck: d.cardIds, deckId };
     }
     if (ranked && this.opts.chain.online) throw new ApiError(400, 'ranked play needs a deckId registered in DeckRegistry');
+    if (deck != null && !(Array.isArray(deck) && deck.every(Number.isInteger))) throw new ApiError(400, 'deck must be a list of card ids');
     const list = deck ?? starterDeck(race);
     const chk = validateDeck(race, list, ranked);
     if (!chk.ok) throw new ApiError(400, chk.errors.join('; '));
@@ -128,14 +133,17 @@ export class Lobby {
 
   /** Casual match vs a house bot. The bot is badged as an agent and sees only its own view. */
   async practice(address: Address, body: { race: Race; deck?: number[]; seedCommit: Hex; bot?: BotKind; botRace?: Race }, agent: boolean) {
-    if (!/^0x[0-9a-fA-F]{64}$/.test(body.seedCommit ?? '')) throw new ApiError(400, 'seedCommit (bytes32) required');
+    if (!isBytes32(body.seedCommit)) throw new ApiError(400, 'seedCommit (bytes32) required');
     const { deck } = await this.resolveDeck(address, 'casual', body.race, body.deck);
     const botRace = body.botRace ?? RACES[Math.floor(Math.random() * 4)];
+    if (!RACES.includes(botRace)) throw new ApiError(400, 'unknown botRace');
+    const bot = body.bot ?? 'greedy';
+    if (bot !== 'greedy' && bot !== 'random') throw new ApiError(400, 'unknown bot: greedy or random');
     const seedShare = randomHex32() as Hex;
     const deckSalt = randomHex32() as Hex;
     const botSeat: Seatholder = {
       address: this.opts.house.address, race: botRace, deck: starterDeck(botRace), deckId: ZERO32, agent: true,
-      seedCommit: commitSeed(seedShare), seedShare, deckSalt, bot: body.bot ?? 'greedy',
+      seedCommit: commitSeed(seedShare), seedShare, deckSalt, bot,
     };
     const human: Seatholder = { address, race: body.race, deck, deckId: ZERO32, agent, seedCommit: body.seedCommit };
     const m = this.newMatch('casual', 0, [human, botSeat]);
@@ -173,8 +181,9 @@ export class Lobby {
     if (seat === null) throw new ApiError(403, 'not a player in this match');
     if (m.phase !== 'reveal') throw new ApiError(409, 'already revealed');
     const p = m.players[seat];
+    if (!isBytes32(seedShare)) throw new ApiError(400, 'seedShare must be 32 bytes in hex (0x…)');
     if (commitSeed(seedShare) !== p.seedCommit) throw new ApiError(400, 'seed share does not match commitment');
-    if (!/^0x[0-9a-fA-F]{2,64}$/.test(deckSalt ?? '')) throw new ApiError(400, 'deckSalt must be hex');
+    if (typeof deckSalt !== 'string' || !/^0x[0-9a-fA-F]{2,64}$/.test(deckSalt)) throw new ApiError(400, 'deckSalt must be hex');
     p.seedShare = seedShare;
     p.deckSalt = deckSalt;
     this.save(m);
@@ -225,6 +234,8 @@ export class Lobby {
     const seat = this.seatOf(m, address);
     if (seat === null) throw new ApiError(403, 'not a player in this match');
     if (seq !== m.moves.length) throw new ApiError(409, `stale seq: expected ${m.moves.length}`);
+    if (!action || typeof action !== 'object') throw new ApiError(400, 'action must be an object: {"type": "endTurn"}');
+    if (!isSignature(signature)) throw new ApiError(400, 'signature must be a hex string (0x…)');
     const aHash = actionHash(action);
     const digest = moveDigest(this.domain, { matchId, seq, prevHash: m.head, actionHash: aHash });
     const signer = await recoverAddress({ hash: digest, signature }).catch(() => null);
@@ -273,7 +284,7 @@ export class Lobby {
       deckA: a.deckId, deckB: b.deckId, mode: MODES[m.mode], season: m.season, turns: s.turn, logHash: m.head,
     };
     // The referee attests every result it refereed; house bots co-sign right away too.
-    void this.houseSignResult(m).then(() => this.changed(m));
+    this.houseSignResult(m).then(() => this.changed(m)).catch((e) => this.trouble(m, e)); // stepBots tries again
   }
 
 
@@ -286,60 +297,75 @@ export class Lobby {
     this.queue.pruneTickets();
     this.unloadIdle(now);
     for (const m of this.matches.values()) {
-      if (this.league.tick(m, now)) continue;
-      const revealWindow = m.challenge ? CHALLENGE_REVEAL_MS : this.revealMs;
-      if (m.phase === 'reveal' && now - m.createdAt - (m.pausedMs ?? 0) > revealWindow && m.league?.state !== 'charging') {
-        m.phase = 'cancelled'; this.challenges.reopen(m); this.changed(m);
-        if (m.league?.state === 'charged') this.league.refund(m);
-        continue;
-      }
-      if (m.phase !== 'active') continue;
-      const seat = m.state!.active;
-      const deadline = m.clock.turnStartedAt + this.turnMs + m.clock.bank[seat];
-      if (now < deadline) continue;
-      m.clock.bank[seat] = 0;
-      m.clock.timeouts[seat] += 1;
-      if (m.clock.timeouts[seat] >= this.maxTimeouts) {
-        const r = forfeit(m.state!, seat);
-        m.state = r.state;
-        m.events.push(...r.events);
-        this.finish(m);
-        this.changed(m);
-      } else {
-        this.apply(m, seat, { type: 'endTurn' }, null);
-      }
+      try { this.tickMatch(m, now); } catch (e) { this.trouble(m, e); }
     }
   }
 
-  /** Drive house bots. Returns true if a bot moved. */
+  private tickMatch(m: Match, now: number) {
+    if (this.league.tick(m, now)) return;
+    const revealWindow = m.challenge ? CHALLENGE_REVEAL_MS : this.revealMs;
+    if (m.phase === 'reveal' && now - m.createdAt - (m.pausedMs ?? 0) > revealWindow && m.league?.state !== 'charging') {
+      m.phase = 'cancelled'; this.challenges.reopen(m); this.changed(m);
+      if (m.league?.state === 'charged') this.league.refund(m);
+      return;
+    }
+    if (m.phase !== 'active') return;
+    const seat = m.state!.active;
+    const deadline = m.clock.turnStartedAt + this.turnMs + m.clock.bank[seat];
+    if (now < deadline) return;
+    m.clock.bank[seat] = 0;
+    m.clock.timeouts[seat] += 1;
+    if (m.clock.timeouts[seat] >= this.maxTimeouts) {
+      const r = forfeit(m.state!, seat);
+      m.state = r.state;
+      m.events.push(...r.events);
+      this.finish(m);
+      this.changed(m);
+    } else {
+      this.apply(m, seat, { type: 'endTurn' }, null);
+    }
+  }
+
+  /** Drive house bots. Returns true if a bot moved. A match that fails is logged and left; the others play on. */
   async stepBots(): Promise<boolean> {
     let moved = false;
     for (const m of this.matches.values()) {
-      // Finished: only a backstop for a missing house signature (finish() normally signs). Saved, so it's archived.
-      if (m.phase === 'ended') {
-        if (this.needsHouseSig(m)) { await this.houseSignResult(m); this.changed(m); }
-        continue;
-      }
-      if (m.phase !== 'active') continue;
-      const seat = m.state!.active;
-      const p = m.players[seat];
-      if (!p.bot) continue;
-      const snap = this.snapshot(m, p.address);
-      const action = p.bot === 'random' ? pickRandom(snap) : viewGreedy(snap);
-      const seq = m.moves.length;
-      const sig = await this.opts.house.signTypedData({
-        domain: this.domain, types: MOVE_TYPES, primaryType: 'Move',
-        message: { matchId: m.id, seq, prevHash: m.head, actionHash: actionHash(action) },
-      });
-      // The player may have moved while this was signed (a concede is legal in the bot's turn): try again next step.
-      if (m.phase !== 'active' || m.moves.length !== seq) continue;
-      this.apply(m, seat, action, sig);
-      moved = true;
+      try { if (await this.stepBot(m)) moved = true; } catch (e) { this.trouble(m, e); }
     }
     return moved;
   }
 
-  /** The house still owes a signature on this result: the referee's, or a house bot's. */
+  private async stepBot(m: Match): Promise<boolean> {
+    // Finished: only a backstop for a missing house signature (finish() normally signs). Saved, so it's archived.
+    if (m.phase === 'ended') {
+      if (this.needsHouseSig(m)) { await this.houseSignResult(m); this.changed(m); }
+      return false;
+    }
+    if (m.phase !== 'active') return false;
+    const seat = m.state!.active;
+    const p = m.players[seat];
+    if (!p.bot) return false;
+    const snap = this.snapshot(m, p.address);
+    const action = p.bot === 'random' ? pickRandom(snap) : viewGreedy(snap);
+    const seq = m.moves.length;
+    const sig = await this.opts.house.signTypedData({
+      domain: this.domain, types: MOVE_TYPES, primaryType: 'Move',
+      message: { matchId: m.id, seq, prevHash: m.head, actionHash: actionHash(action) },
+    });
+    // The player may have moved while this was signed (a concede is legal in the bot's turn): try again next step.
+    if (m.phase !== 'active' || m.moves.length !== seq) return false;
+    this.apply(m, seat, action, sig);
+    return true;
+  }
+
+  /** Matches already reported by trouble(): they are tried again all the time, and once is enough for the log. */
+  private troubled = new WeakSet<Match>();
+  private trouble(m: Match, e: unknown) {
+    if (this.troubled.has(m)) return;
+    this.troubled.add(m);
+    console.error(`match ${m.id} failed, the others go on`, forLog(e));
+  }
+
   private needsHouseSig(m: Match): boolean {
     return !!m.result && (!m.refereeSig || m.players.some((p) => p.bot && !p.resultSig));
   }
@@ -368,15 +394,19 @@ export class Lobby {
     const seat = this.seatOf(m, address);
     if (seat === null) throw new ApiError(403, 'not a player in this match');
     if (!m.result) throw new ApiError(409, 'match not finished');
-    // Smart wallets (ERC-1271/6492) are checked on-chain when the server has an RPC; EOAs by recovery.
-    const client = this.opts.chain.client;
-    const ok = client
-      ? await client.verifyTypedData({
+    if (!isSignature(signature)) throw new ApiError(400, 'signature must be a hex string (0x…)');
+    // An ordinary wallet's signature is recovered here, and kept in the form the contract takes. Smart wallets
+    // (ERC-1271/6492) are checked on-chain when the server has an RPC; the contract doesn't know ERC-8010's wrapping.
+    const { client } = this.opts.chain;
+    let sig = await walletSignature(address, resultDigest(this.domain, m.result), signature);
+    if (!sig && client && !isErc8010Signature(signature)) {
+      const ok = await client.verifyTypedData({
         address, signature, domain: this.domain, types: RESULT_TYPES, primaryType: 'MatchResult', message: { ...m.result },
-      }).catch(() => false)
-      : (await recoverAddress({ hash: resultDigest(this.domain, m.result), signature }).catch(() => null))?.toLowerCase() === address.toLowerCase();
-    if (!ok) throw new ApiError(401, 'bad result signature');
-    m.players[seat].resultSig = signature;
+      }).catch(() => false);
+      if (ok) sig = signature;
+    }
+    if (!sig) throw new ApiError(401, 'bad result signature');
+    m.players[seat].resultSig = sig;
     this.changed(m);
     return { ok: true as const, complete: m.players.every((p) => p.resultSig) };
   }
@@ -545,11 +575,16 @@ export class Lobby {
       if (r && (r.state !== 'failed' || r.attempts >= maxAttempts || (r.retryAt ?? 0) > this.now())) continue;
       let s;
       try { s = this.settlement(m.id); } catch { continue; } // still waiting for the winner's signature
-      // Fully signed: players settle it themselves, except league matches, which the referee submits.
-      if (!('winnerSig' in s) && m.mode !== 'league') continue;
+      // Fully signed: players settle it themselves, except league matches, which the referee submits. A win never waits
+      // for the loser's signature: the winner's is enough for the contract when the referee sends it.
+      let winnerSig = 'winnerSig' in s ? s.winnerSig : undefined;
+      const signed = 'sigA' in s ? s : null;
+      if (signed && (m.mode === 'league' || await this.refereeMustSettle(m, settler)))
+        winnerSig = m.players.find((p) => p.address === m.result!.winner)?.resultSig;
+      if (!winnerSig && m.mode !== 'league') continue;
       // Never submit a result whose archive doesn't load and replay to it (an unloaded match isn't verified yet).
       try { this.full(m); } catch (e) {
-        const error = (e as Error).message;
+        const error = publicError(e);
         m.referee = { state: 'failed', attempts: maxAttempts, error };
         out.failed.push({ matchId: m.id, error });
         continue;
@@ -560,14 +595,14 @@ export class Lobby {
         if (await settler.isSettled(m.id, m.result.playerA, m.result.playerB)) {
           m.referee = { ...m.referee, state: 'settled' };
         } else {
-          const tx = 'winnerSig' in s
-            ? await settler.settleByReferee(m.result, s.winnerSig)
-            : await settler.settle(m.result, s.sigA, s.sigB, s.refereeSig);
+          const tx = winnerSig
+            ? await settler.settleByReferee(m.result, winnerSig)
+            : await settler.settle(m.result, signed!.sigA, signed!.sigB, signed!.refereeSig);
           m.referee = { ...m.referee, state: 'settled', tx };
         }
         out.settled.push(m.id);
       } catch (e) {
-        const error = (e as Error).message;
+        const error = publicError(e);
         const attempts = m.referee.attempts;
         if (m.mode === 'league' && /ResultsClosed/.test(error)) {
           // Its week's payouts are already published: the result can never land, so refund both entry fees.
@@ -581,6 +616,35 @@ export class Lobby {
       this.changed(m);
     }
     return out;
+  }
+
+  /** Fully signed matches: when to look at each again, and whether the referee has to settle it. */
+  private watched = new WeakMap<Match, { next: number; must: boolean }>();
+  /**
+   * Whether the referee settles a match that both have signed but nobody has settled after the grace period: when the
+   * loser signs with a smart wallet. Its code decides on-chain what it signed, so it can refuse there what it accepted
+   * here, and tell the difference when it is only asked. An ordinary wallet's signature always holds, unless it gets
+   * code later: such a match is looked at again after twice the time, at least daily, for a week.
+   */
+  private async refereeMustSettle(m: Match, settler: RefereeSettler): Promise<boolean> {
+    const r = m.result!;
+    if (r.winner === ZERO_ADDRESS || m.endedAt === undefined) return false;
+    const now = this.now();
+    const grace = Math.max(this.graceMs, 60_000);
+    const w = this.watched.get(m) ?? { next: m.endedAt + grace, must: false };
+    if (w.must) return true;
+    if (now < w.next || now - m.endedAt > SETTLE_WATCH_MS) return false;
+    this.watched.set(m, w);
+    try {
+      if (await settler.isSettled(m.id, r.playerA, r.playerB)) { w.next = Infinity; return false; }
+      const loser = m.players.find((p) => p.address !== r.winner)!;
+      w.must = !(await walletSignature(loser.address, resultDigest(this.domain, r), loser.resultSig!)) || await settler.hasCode(loser.address);
+      w.next = now + Math.min(now - m.endedAt, 24 * 60 * 60_000);
+    } catch (e) {
+      console.error(`match ${m.id}: could not look whether it is settled`, forLog(e));
+      w.next = now + 60_000;
+    }
+    return w.must;
   }
 
   /**
@@ -657,7 +721,7 @@ export class Lobby {
     const r = m.referee;
     return {
       refereeAt: this.refereeOpensAt(m),
-      ...(r ? { referee: { state: r.state, tx: r.tx, error: r.error, willRetry: r.state === 'failed' && r.retryAt !== undefined } } : {}),
+      ...(r ? { referee: { state: r.state, tx: r.tx, error: r.error && publicError(r.error), willRetry: r.state === 'failed' && r.retryAt !== undefined } } : {}),
     };
   }
 
@@ -694,7 +758,7 @@ export class Lobby {
   }
 
   async leaderboard(season?: number) {
-    const s = season ?? (await this.opts.chain.season());
+    const s = season ?? (await this.opts.chain.recentSeason());
     const rows = new Map<string, { address: Address; agent: boolean; wins: number; losses: number; draws: number }>();
     for (const m of this.matches.values()) {
       if (m.phase !== 'ended' || !m.result || m.mode === 'casual' || m.season !== s) continue;

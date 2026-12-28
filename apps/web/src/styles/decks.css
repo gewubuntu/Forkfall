@@ -7,14 +7,14 @@
 .deck-tile { border-top: 3px solid var(--rc); display: flex; flex-direction: column; gap: 12px; }
 .deck-tile.fresh { box-shadow: 0 0 0 2px var(--ok), 0 0 24px rgba(62, 207, 142, .25); }
 .dt-head { display: flex; gap: 12px; align-items: center; }
-.dt-head > img { width: 44px; height: 44px; image-rendering: pixelated; border-radius: 9px; background: var(--bg-2); padding: 4px; }
+.dt-head > img { width: 44px; height: 44px; image-rendering: pixelated; border-radius: 9px; background: var(--bg-2); border: 4px solid var(--bg-2); }
 .dt-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .dt-title small { color: var(--muted); font-size: 12.5px; }
 .dt-name { background: none; border: 0; padding: 0; text-align: left; cursor: pointer; font-family: var(--font-pixel); font-size: 18px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dt-name span { color: var(--dim); font-size: 13px; }
 .dt-title input { font: inherit; font-size: 15px; color: var(--text); background: var(--bg-2); border: 1px solid var(--base-2); border-radius: 6px; padding: 4px 8px; width: 100%; }
 .dt-top { display: flex; gap: 6px; }
-.dt-top img { width: 40px; height: 40px; image-rendering: pixelated; border-radius: 8px; background: var(--bg-2); padding: 3px; border: 1px solid var(--line); }
+.dt-top img { width: 40px; height: 40px; image-rendering: pixelated; border-radius: 8px; background: var(--bg-2); border: 3px solid var(--bg-2); outline: 1px solid var(--line); }
 .dt-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: auto; }
 .ok { color: #b9f0d2; margin: 0; }
 

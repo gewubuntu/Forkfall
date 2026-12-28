@@ -35,7 +35,7 @@ export function FxLayer({ events, seat, arena, races, skip }: {
 
   // Remember where every unit is drawn, after each render; entries outlive the element so deaths can be animated.
   useLayoutEffect(() => {
-    for (const el of document.querySelectorAll<HTMLElement>('.match [data-uid]')) {
+    for (const el of arena.current?.querySelectorAll<HTMLElement>('[data-uid]') ?? []) {
       const r = el.getBoundingClientRect();
       if (!r.width) continue;
       seen.current.set(Number(el.dataset.uid), { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height, el, cardId: Number(el.dataset.card) });
@@ -54,8 +54,8 @@ export function FxLayer({ events, seat, arena, races, skip }: {
   });
 
   const at = (ms: number, f: () => void) => { timers.current.push(setTimeout(f, ms)); };
-  const unitEl = (uid: number) => document.querySelector<HTMLElement>(`.match [data-uid="${uid}"]`);
-  const treasuryEl = (side: number) => document.querySelector<HTMLElement>(`.match [data-treasury="${side}"]`);
+  const unitEl = (uid: number) => arena.current?.querySelector<HTMLElement>(`[data-uid="${uid}"]`) ?? null;
+  const treasuryEl = (side: number) => arena.current?.querySelector<HTMLElement>(`[data-treasury="${side}"]`) ?? null;
   const box = (el: HTMLElement | null, uid?: number) => {
     if (el?.isConnected) { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height }; }
     const s = uid !== undefined ? seen.current.get(uid) : undefined;

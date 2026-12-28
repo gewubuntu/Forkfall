@@ -5,9 +5,10 @@ import { brotliCompressSync, gzipSync, constants as zlibConstants } from 'node:z
 import { extname, join, normalize } from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { getAddress, isAddress, verifyMessage, type Address, type Hex } from 'viem';
-import { ApiError, type Lobby } from './lobby.ts';
+import { ApiError, isAddressText, type Lobby } from './lobby.ts';
 import { verifySessionLogin } from './auth.ts';
-import { EXPLORER, type AddressBook } from './chain.ts';
+import { EXPLORER, forLog, isChainError, publicError, type AddressBook } from './chain.ts';
+import { remember } from './remember.ts';
 import type { HumanVerification } from './humans.ts';
 import type { Rewards } from './rewards.ts';
 import type { Profiles } from './profiles.ts';
@@ -84,17 +85,27 @@ export function createApi(lobby: Lobby, opts: { staticDir?: string; ratePerSec?:
     saveSessions();
   };
   const dropSession = (token: string) => { if (sessions.delete(tokenKey(token))) saveSessions(); };
-  const nonces = new Map<string, string>();
-  /** Server-issued nonces for wallet/session login: nonce → expiry. Single use. */
-  const issued = new Map<string, number>();
+  /** Server-issued login nonces: who asked for it, and until when it works. Single use. Oldest first. */
+  const issued = new Map<string, { address: Address; expiresAt: number }>();
+  const spendNonce = (nonce: string) => {
+    const n = issued.get(nonce);
+    if (!n || n.expiresAt < Date.now()) return null;
+    issued.delete(nonce);
+    return n;
+  };
+  // Chain data that every open page keeps asking for. Payouts and rated matches read the chain itself.
+  // Only a yes is worth keeping: a no ends when the player verifies, and null means the read failed.
+  const eligible = remember((a) => opts.quests?.eligibleFor(a) ?? Promise.resolve(null), 60_000, { keep: (v) => v === true });
+  const leagueInfo = remember(() => lobby.opts.league!.info(), 15_000);
 
   const handler = async (req: IncomingMessage, res: ServerResponse) => {
     res.setHeader('access-control-allow-origin', '*');
     res.setHeader('access-control-allow-headers', 'content-type, authorization');
     res.setHeader('access-control-allow-methods', 'GET, POST, DELETE, OPTIONS');
     if (req.method === 'OPTIONS') { res.writeHead(204).end(); return; }
-    const url = new URL(req.url ?? '/', 'http://x');
     try {
+      let url: URL;
+      try { url = new URL(req.url ?? '/', 'http://x'); } catch { throw new ApiError(400, 'bad address'); } // "//" for one
       if (serveMetadata(req, res, url.pathname, opts.publicUrl)) return;
       if (!url.pathname.startsWith('/v1/')) return serveStatic(req, url.pathname, res, opts.staticDir);
       if (opts.metrics && url.pathname === '/v1/metrics' && url.searchParams.get('format') === 'csv') {
@@ -110,9 +121,10 @@ export function createApi(lobby: Lobby, opts: { staticDir?: string; ratePerSec?:
       const out = await route(req.method ?? 'GET', url, body, session, req);
       send(res, 200, out);
     } catch (e) {
-      const status = e instanceof ApiError ? e.status : 500;
-      if (status === 500) console.error(e);
-      send(res, status, { error: (e as Error).message });
+      if (e instanceof ApiError) { send(res, e.status, { error: e.message }); return; }
+      console.error(`${req.method} ${req.url} failed:`, forLog(e));
+      if (isChainError(e)) send(res, 503, { error: 'The game server can’t reach the blockchain right now. Try again in a minute.' });
+      else send(res, 500, { error: 'Something went wrong on the game server.' });
     }
   };
 
@@ -166,7 +178,7 @@ export function createApi(lobby: Lobby, opts: { staticDir?: string; ratePerSec?:
           settlement: lobby.opts.chain.settlement,
           onchain: lobby.opts.chain.online,
           domain: { ...lobby.domain, chainId: Number(lobby.domain.chainId) },
-          season: await lobby.opts.chain.season(),
+          season: await lobby.opts.chain.recentSeason(),
           turnSeconds: lobby.turnMs / 1000,
           bankSeconds: lobby.bankMs / 1000,
           house: lobby.opts.house.address,
@@ -178,21 +190,21 @@ export function createApi(lobby: Lobby, opts: { staticDir?: string; ratePerSec?:
         const a = url.searchParams.get('address') ?? '';
         if (!isAddress(a)) throw new ApiError(400, 'address required');
         const nonce = randomBytes(12).toString('hex');
-        const message = `Forkfall login\naddress: ${getAddress(a)}\nnonce: ${nonce}`;
-        nonces.set(getAddress(a), message);
         const now = Date.now();
-        for (const [n, exp] of issued) if (exp < now) issued.delete(n);
-        issued.set(nonce, now + NONCE_TTL_MS);
-        return { message, nonce };
+        for (const [n, { expiresAt }] of issued) { if (expiresAt >= now) break; issued.delete(n); }
+        issued.set(nonce, { address: getAddress(a), expiresAt: now + NONCE_TTL_MS });
+        return { message: loginMessage(getAddress(a), nonce), nonce };
       }
       case 'POST /auth': {
-        if (!isAddress(body.address ?? '')) throw new ApiError(400, 'address required');
+        if (!isAddressText(body.address) || !isAddress(body.address)) throw new ApiError(400, 'address required');
         const address = getAddress(body.address);
-        const message = nonces.get(address);
-        if (!message || message !== body.message) throw new ApiError(400, 'unknown or stale nonce');
+        // Every nonce stands on its own: someone else asking for one with this address doesn't cancel it.
+        const nonce = /\nnonce: ([0-9a-f]{24})$/.exec(text(body.message))?.[1] ?? '';
+        const message = loginMessage(address, nonce);
+        if (issued.get(nonce)?.address !== address || message !== body.message) throw new ApiError(400, 'unknown or stale nonce');
         const ok = await verifyMessage({ address, message, signature: body.signature }).catch(() => false);
         if (!ok) throw new ApiError(401, 'bad signature');
-        nonces.delete(address);
+        if (!spendNonce(nonce)) throw new ApiError(400, 'unknown or stale nonce'); // used or expired while we checked
         const token = randomBytes(24).toString('hex');
         addSession(token, { address, agent: !!body.agent });
         invited(address, body.ref);
@@ -200,10 +212,8 @@ export function createApi(lobby: Lobby, opts: { staticDir?: string; ratePerSec?:
       }
       case 'POST /auth/session': {
         // Wallet sign-in: SIWE delegation to a session key + the key's proof over a fresh nonce.
-        const nonce = String(body.nonce ?? '');
-        const exp = issued.get(nonce);
-        if (!exp || exp < Date.now()) throw new ApiError(400, 'unknown or expired nonce');
-        issued.delete(nonce);
+        const nonce = text(body.nonce);
+        if (!spendNonce(nonce)) throw new ApiError(400, 'unknown or expired nonce');
         const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
         const v = await verifySessionLogin({ delegation: body.delegation, nonce, proof: body.proof, chain: lobby.opts.chain, origin });
         const token = randomBytes(24).toString('hex');
@@ -240,7 +250,7 @@ export function createApi(lobby: Lobby, opts: { staticDir?: string; ratePerSec?:
       }
       case 'POST /human/verify': {
         if (!opts.humans) throw new ApiError(404, 'human verification is not enabled on this server');
-        return opts.humans.verify(need(session).address, String(body.method ?? ''), body);
+        return opts.humans.verify(need(session).address, text(body.method), body);
       }
       case 'GET /league': {
         // Agent League: week, entry fee, split, current pot and standings (and your balance with ?address=).
@@ -248,7 +258,8 @@ export function createApi(lobby: Lobby, opts: { staticDir?: string; ratePerSec?:
         if (!league) return { enabled: false };
         const a = url.searchParams.get('address');
         if (a && !isAddress(a)) throw new ApiError(400, 'address must be an address');
-        return league.info(a ? getAddress(a) : null);
+        const info = await leagueInfo('');
+        return a ? { ...info, balance: (await league.balanceOf(getAddress(a))).toString() } : info;
       }
       case 'GET /league/claims': {
         const list = (url.searchParams.get('agents') ?? '').split(',').filter(Boolean);
@@ -259,14 +270,14 @@ export function createApi(lobby: Lobby, opts: { staticDir?: string; ratePerSec?:
         const a = url.searchParams.get('address') as Address | null;
         if (!a || !/^0x[0-9a-fA-F]{40}$/.test(a)) throw new ApiError(400, 'address required');
         if (!opts.profiles) return { profile: { title: null, cardBack: null, badge: null, tutorial: false, lessons: [] }, unlocked: [] };
-        return { profile: opts.profiles.get(a), unlocked: await opts.profiles.unlocked(a) };
+        return { profile: opts.profiles.get(a), unlocked: await opts.profiles.unlocked(a, 'recent') };
       }
       case 'POST /profile/tutorial': {
         if (!opts.profiles) throw new ApiError(503, 'profiles are not enabled on this server');
         const who = need(session).address;
         const lesson = body?.lesson === undefined ? 'basics' : body.lesson;
         if (typeof lesson !== 'string') throw new ApiError(400, 'lesson must be a string');
-        try { return { profile: opts.profiles.completeLesson(who, lesson) }; } catch (e) { throw new ApiError(400, (e as Error).message); }
+        try { return { profile: opts.profiles.completeLesson(who, lesson) }; } catch (e) { throw refused(e); }
       }
       // ─── Friend challenges (casual) ───
       case 'POST /challenges': {
@@ -317,9 +328,11 @@ export function createApi(lobby: Lobby, opts: { staticDir?: string; ratePerSec?:
         if (!opts.quests) throw new ApiError(503, 'quests are not enabled on this server');
         const a = url.searchParams.get('address') ?? session?.address;
         if (!a || !/^0x[0-9a-fA-F]{40}$/.test(a)) throw new ApiError(400, 'address required');
-        const eligible = await opts.quests.eligibleFor(a);
-        if (eligible) opts.quests.releaseHeld(a); // verified since: pay what was held without waiting for the re-check
-        return { ...opts.quests.status(a), eligible };
+        // As with the pass below: only a player's own quests ask the chain whether they can be paid.
+        if (session?.address.toLowerCase() !== a.toLowerCase()) return opts.quests.status(a);
+        const canBePaid = await eligible(a.toLowerCase());
+        if (canBePaid) opts.quests.releaseHeld(a); // verified since: pay what was held without waiting for the re-check
+        return { ...opts.quests.status(a), eligible: canBePaid };
       }
       case 'GET /pass': {
         if (!opts.quests) throw new ApiError(503, 'the season pass is not enabled on this server');
@@ -329,19 +342,19 @@ export function createApi(lobby: Lobby, opts: { staticDir?: string; ratePerSec?:
         // anyone else sees the cached state.
         if (session?.address.toLowerCase() !== a.toLowerCase()) return opts.quests.passStatus(a);
         if (url.searchParams.get('sync') === '1') await opts.quests.syncPremium(a, true);
-        const eligible = await opts.quests.eligibleFor(a);
-        if (eligible) opts.quests.releaseHeld(a);
-        return { ...opts.quests.passStatus(a), eligible };
+        const canBePaid = await eligible(a.toLowerCase());
+        if (canBePaid) opts.quests.releaseHeld(a);
+        return { ...opts.quests.passStatus(a), eligible: canBePaid };
       }
       case 'POST /quests/reroll': {
         if (!opts.quests) throw new ApiError(503, 'quests are not enabled on this server');
         const who = need(session).address;
-        try { return opts.quests.reroll(who, Number(body?.slot)); } catch (e) { throw new ApiError(400, (e as Error).message); }
+        try { return opts.quests.reroll(who, Number(body?.slot)); } catch (e) { throw refused(e); }
       }
       case 'POST /profile/cosmetics': {
         if (!opts.profiles) throw new ApiError(503, 'profiles are not enabled on this server');
         const who = need(session).address;
-        try { return { profile: await opts.profiles.equip(who, body) }; } catch (e) { throw new ApiError(400, (e as Error).message); }
+        try { return { profile: await opts.profiles.equip(who, body) }; } catch (e) { throw refused(e); }
       }
       case 'GET /rewards': {
         const a = url.searchParams.get('address') ?? '';
@@ -375,7 +388,9 @@ export function createApi(lobby: Lobby, opts: { staticDir?: string; ratePerSec?:
     }
   }
 
-  const server = createServer(handler);
+  // The handler answers its own errors. If even that fails (the client is gone, half a response is out), only this
+  // request may end: an unhandled rejection would take every running match down with it.
+  const server = createServer((req, res) => { handler(req, res).catch((e) => { console.error('request failed', e); res.destroy(); }); });
   // Live notices (WebSocket on /v1/live): the lobby pushes "something changed" so clients don't poll.
   const live = new Live(server, { authenticate: (token) => sessionFor(token), trustProxy: process.env.TRUST_PROXY === '1' });
   lobby.bus = live;
@@ -397,18 +412,27 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
     chunks.push(c as Buffer);
   }
   if (!chunks.length) return {};
-  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new ApiError(400, 'invalid JSON'); }
+  let body: unknown;
+  try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new ApiError(400, 'invalid JSON'); }
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) throw new ApiError(400, 'the body must be a JSON object');
+  return body;
 }
 
 const MIME: Record<string, string> = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json',
   '.webp': 'image/webp', '.avif': 'image/avif', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.woff': 'font/woff', '.wasm': 'application/wasm',
-  '.ico': 'image/x-icon', '.txt': 'text/plain',
+  '.ico': 'image/x-icon', '.txt': 'text/plain', '.webmanifest': 'application/manifest+json',
 };
 /** Text-like files worth compressing (images and fonts already are). */
 const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.svg', '.json', '.wasm', '.txt']);
 /** Each file read and compressed once per build (keyed by mtime), not on every request. */
 const staticCache = new Map<string, { mtime: number; raw: Buffer; br?: Buffer; gzip?: Buffer }>();
+
+/** A string from a request body; anything else counts as empty (String() throws on {"toString": 1}). */
+const text = (x: unknown) => (typeof x === 'string' ? x : '');
+const loginMessage = (address: Address, nonce: string) => `Forkfall login\naddress: ${address}\nnonce: ${nonce}`;
+/** A module said no to the request (its message is for the player), unless it was the chain that failed. */
+const refused = (e: unknown) => (isChainError(e) ? e : new ApiError(400, publicError(e)));
 
 /**
  * The web app (apps/web/dist). Hashed build output under /assets/ is cached for a year; everything else (index.html
@@ -417,14 +441,14 @@ const staticCache = new Map<string, { mtime: number; raw: Buffer; br?: Buffer; g
  */
 function serveStatic(req: IncomingMessage, path: string, res: ServerResponse, dir?: string) {
   if (!dir) throw new ApiError(404, 'not found');
-  const rel = normalize(path === '/' ? '/index.html' : path).replace(/^(\.\.[/\\])+/, '');
+  const rel = normalize(path).replace(/^(\.\.[/\\])+/, '');
   let file = join(dir, rel);
   if (!file.startsWith(dir) || !existsSync(file) || !statSync(file).isFile()) {
     // A missing build file (an old chunk after a deploy) must fail, not get the app page cached for a year.
     if (file.startsWith(join(dir, 'assets/'))) throw new ApiError(404, 'not found');
-    // A lesson opened from a link gets the lighter page without the wallet stack (apps/web/lesson.html), when built.
-    const lesson = join(dir, 'lesson.html');
-    file = /^\/learn\/[^/]+\/?$/.test(path) && existsSync(lesson) ? lesson : join(dir, 'index.html');
+    // The landing page, a lesson, Fork Run and the puzzle get the lighter page without the wallet stack (apps/web/light.html), when built.
+    const light = join(dir, 'light.html');
+    file = /^\/((learn\/[^/]+|run|puzzle)\/?)?$/.test(path) && existsSync(light) ? light : join(dir, 'index.html');
   }
   const ext = extname(file);
   const mtime = statSync(file).mtimeMs;

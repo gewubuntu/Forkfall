@@ -9,7 +9,7 @@ import { friendlyError } from '../chain/errors.ts';
 import { useHub } from '../chain/useHub.ts';
 import { useSeasonStats, useSettled, useSettleMatch } from '../chain/useSettlement.ts';
 import { RACE_INFO, raceName } from '../game/meta.ts';
-import { avatarSvg, spriteSvg } from '../lib/art.ts';
+import { avatarSvg, sprite } from '../lib/art.ts';
 import { inTime, shortAddr } from '../lib/format.ts';
 
 type Tab = 'history' | 'leaderboard' | 'league';
@@ -89,6 +89,7 @@ function History() {
   const needsAction = (m: MatchSummary) => {
     if (m.phase === 'active' || m.phase === 'reveal') return true;
     if (m.phase !== 'ended' || settled.get(m.matchId)) return false;
+    if (m.mode === 'league' && m.referee?.state === 'failed') return false; // the referee's to retry or refund
     return !m.resultSigned[seatOf(m)] || (!!contracts && m.settlement === 'ready');
   };
   const shown = all.filter((m) =>
@@ -150,16 +151,18 @@ function MatchRow({ m, seat, settled, onchain, busy, onSign, onSettle }: {
   const signed = m.resultSigned[seat];
 
   const ref = m.referee;
+  /** Both signed: the players can settle it themselves, also when the referee tried and couldn't (League: it refunds). */
+  const canSettle = onchain && signed && m.settlement === 'ready';
   const iWon = outcome.cls === 'win';
   let status: React.ReactNode;
   if (live) status = <Link className="btn btn-primary" to={`/match/${m.matchId}`}>Resume</Link>;
   else if (settled) status = <span className="st ok">✓ Settled on-chain{ref?.state === 'settled' ? ' by referee' : ''}</span>;
   else if (ref?.state === 'submitting') status = <span className="st muted"><span className="spinner" /> Referee settling…</span>;
-  else if (ref?.state === 'failed') {
+  else if (ref?.state === 'failed' && (!canSettle || m.mode === 'league')) {
     status = <span className="st warn" title={ref.error}>Referee couldn’t settle{ref.willRetry ? ' · retrying' : ''}</span>;
   } else if (!signed) status = <button className="btn btn-primary" onClick={onSign} disabled={busy}>{busy ? <span className="spinner" /> : 'Sign result'}</button>;
   else if (!onchain) status = <span className="st muted">Signed · off-chain server</span>;
-  else if (m.settlement === 'ready') status = <button className="btn btn-primary" onClick={onSettle} disabled={busy}>{busy ? <span className="spinner" /> : 'Settle on-chain'}</button>;
+  else if (canSettle) status = <button className="btn btn-primary" onClick={onSettle} disabled={busy}>{busy ? <span className="spinner" /> : 'Settle on-chain'}</button>;
   else if (m.settlement === 'referee') {
     status = <span className="st muted" title="Your opponent didn't sign; the referee submits the result with your signature">{m.refereeAt != null ? 'Referee settles shortly' : 'Referee settles'}</span>;
   } else if (iWon && m.refereeAt != null) {
@@ -196,7 +199,7 @@ function MatchRow({ m, seat, settled, onchain, busy, onSign, onSettle }: {
 }
 
 function RaceSprite({ race }: { race: MatchSummary['players'][number]['race'] }) {
-  return <img className="mr-sprite" src={spriteSvg(RACE_INFO[race].sprite)} alt={`You: ${raceName(race)}`} title={`You played ${raceName(race)}`} />;
+  return <img className="mr-sprite" {...sprite(RACE_INFO[race].sprite)} alt={`You: ${raceName(race)}`} title={`You played ${raceName(race)}`} />;
 }
 
 function ago(ts: number): string {

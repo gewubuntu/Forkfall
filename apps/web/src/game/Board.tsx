@@ -9,13 +9,15 @@ import { describeEvent, KEYWORD_HELP, KEYWORD_LABEL, RACE_INFO, raceName } from 
 
 /*
  * Board pieces shared by the live match, replays and lessons. Kept free of wallet and auth code, so a lesson page
- * can show a board without loading the wallet stack (lesson.html).
+ * can show a board without loading the wallet stack (light.html).
  */
 
 // ─── Player side: identity, Treasury, Gas, deck, hand, predictions ────────────
-export function Side({ s, side, isMe, hits, children, onTreasury, treasuryTarget }: {
+export function Side({ s, side, isMe, hits, children, onTreasury, treasuryTarget, lethal }: {
   s: MatchSnapshot; side: 0 | 1; isMe: boolean; hits: Set<string>; children: React.ReactNode;
   onTreasury?: () => void; treasuryTarget?: boolean;
+  /** The viewer's ready units can finish this Treasury right now. */
+  lethal?: boolean;
 }) {
   const v = s.view!;
   const p = v.players[side];
@@ -42,11 +44,12 @@ export function Side({ s, side, isMe, hits, children, onTreasury, treasuryTarget
         </div>
         <button
           data-treasury={side}
-          className={`treasury ${low ? 'low' : ''} ${treasuryTarget ? 'target' : ''} ${hits.has(`treasury-${side}`) ? 'hit' : ''}`}
+          className={`treasury ${low ? 'low' : ''} ${lethal ? 'lethal' : ''} ${treasuryTarget ? 'target' : ''} ${hits.has(`treasury-${side}`) ? 'hit' : ''}`}
           onClick={(e) => { e.stopPropagation(); onTreasury?.(); }} disabled={!treasuryTarget}
-          aria-label={`${isMe ? 'Your' : s.seat !== null ? 'Opponent' : raceName(p.race)} Treasury: ${p.treasury}${treasuryTarget ? '. Attack it' : ''}`}
+          aria-label={`${isMe ? 'Your' : s.seat !== null ? 'Opponent' : raceName(p.race)} Treasury: ${p.treasury}${treasuryTarget ? '. Attack it' : ''}${lethal ? '. Your ready units can finish it this turn' : ''}`}
         >
           <span className="t-label">Treasury</span><span className="t-val">{Math.max(0, p.treasury)}</span>
+          {lethal && <span className="t-lethal" aria-hidden>LETHAL</span>}
         </button>
         <div className="gas" aria-label={`Gas ${p.gas} of ${p.maxGas}`}>
           <div className="gas-pips">{Array.from({ length: 10 }, (_, i) => <i key={i} className={i < p.gas ? 'on' : i < p.maxGas ? 'spent' : ''} />)}</div>

@@ -14,7 +14,7 @@ export function WalletButton({ size = 'md' }: { size?: 'md' | 'lg' }) {
   const modal = useConnectModal();
   if (!isConnected || !address) {
     return (
-      <button className={`btn btn-primary ${size === 'lg' ? 'btn-lg' : ''}`} onClick={modal.open}>
+      <button className={`btn ${size === 'lg' ? 'btn-lg btn-primary' : ''}`} onClick={modal.open}>
         Connect wallet
       </button>
     );

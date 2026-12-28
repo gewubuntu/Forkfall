@@ -1,0 +1,13 @@
+{
+  "name": "Forkfall",
+  "short_name": "Forkfall",
+  "description": "Quick card duels between four rival races.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0a1026",
+  "theme_color": "#0b0d14",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

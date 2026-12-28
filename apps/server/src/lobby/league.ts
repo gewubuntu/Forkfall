@@ -1,4 +1,5 @@
 import type { Address, Hex } from 'viem';
+import { forLog, publicError } from '../chain.ts';
 import { ApiError, type LobbyOptions, type Match } from './types.ts';
 
 /** League charges: how often "not started" must be read, LEAGUE_RECHECK_MS apart, before giving up. */
@@ -62,14 +63,15 @@ export class LeagueCharges {
         if (notStarted >= LEAGUE_CHARGE_CHECKS) {
           // Gave up, but a transaction still pending could land later: watch for it and refund if it does.
           const at = h.now() + this.recheckMs;
-          m.league = { state: 'failed', error: (e as Error).message, retryAt: at, watchUntil: h.now() + LEAGUE_WATCH_MS };
+          m.league = { state: 'failed', error: publicError(e), retryAt: at, watchUntil: h.now() + LEAGUE_WATCH_MS };
           m.phase = 'cancelled'; h.changed(m);
           return;
         }
-        m.league = { state: 'charging', error: (e as Error).message, notStarted, retryAt: h.now() + this.recheckMs };
+        m.league = { state: 'charging', error: publicError(e), notStarted, retryAt: h.now() + this.recheckMs };
         h.save(m);
       },
-    ).finally(() => this.inFlight.delete(m.id));
+    ).catch((e) => console.error(`league match ${m.id}: could not go on after its charge`, forLog(e)))
+      .finally(() => this.inFlight.delete(m.id));
   }
 
   /** A league match that won't be played after all: refund both entry fees if they were charged. */
@@ -79,7 +81,7 @@ export class LeagueCharges {
     ops.started(m.id)
       .then((started) => (started ? ops.cancel(m.id) : null))
       .then((tx) => { if (tx) console.log(`league match ${m.id} cancelled on-chain, entry fees refunded (${tx})`); })
-      .catch((e) => console.error(`could not refund league match ${m.id}: ${(e as Error).message}`));
+      .catch((e) => console.error(`could not refund league match ${m.id}: ${publicError(e)}`));
   }
 
   /**

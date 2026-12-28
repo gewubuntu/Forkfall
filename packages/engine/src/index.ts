@@ -13,3 +13,5 @@ export * from './rules.ts';
 export * from './pass.ts';
 export * from './referrals.ts';
 export * from './sealed.ts';
+export * from './run.ts';
+export * from './puzzle.ts';

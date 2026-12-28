@@ -1,7 +1,8 @@
 import { keccakHex, randomHex32, type Race } from '@forkfall/engine';
-import { eloUpdate, MODES, START_RATING, ZERO_ADDRESS, type Mode } from '@forkfall/sdk';
+import { eloUpdate, START_RATING, ZERO_ADDRESS, type Mode } from '@forkfall/sdk';
 import type { Address, Hex } from 'viem';
-import { ApiError, same, type LobbyOptions, type Match, type QueueEntry, type SavedLobby, type Seatholder } from './types.ts';
+import { forLog } from '../chain.ts';
+import { ApiError, isBytes32, isMode, same, type LobbyOptions, type Match, type QueueEntry, type SavedLobby, type Seatholder } from './types.ts';
 
 /**
  * Rated queues pair players whose ratings are close: within ±100 at first, 50 wider every 10 s of waiting, and
@@ -38,8 +39,8 @@ export class Matchmaker {
 
   async enqueue(address: Address, body: { mode: Mode; race: Race; deck?: number[]; deckId?: Hex; seedCommit: Hex }, agent: boolean) {
     const h = this.host;
-    if (!(body.mode in MODES)) throw new ApiError(400, 'unknown mode');
-    if (!/^0x[0-9a-fA-F]{64}$/.test(body.seedCommit ?? '')) throw new ApiError(400, 'seedCommit (bytes32) required');
+    if (!isMode(body.mode)) throw new ApiError(400, 'unknown mode');
+    if (!isBytes32(body.seedCommit)) throw new ApiError(400, 'seedCommit (bytes32) required');
     this.leaveQueue(address);
     const gen = this.queueGen.get(address.toLowerCase());
     const isAgent = await h.checkEligibility(address, body.mode, agent);
@@ -85,7 +86,7 @@ export class Matchmaker {
     try {
       const onChain = await opts.chain.rating(season, address);
       if (onChain !== null) return onChain;
-    } catch (e) { console.error(`could not read the rating of ${address}; estimating it from refereed matches`, e); }
+    } catch (e) { console.error(`could not read the rating of ${address}; estimating it from refereed matches`, forLog(e)); }
     return this.localRating(season, address);
   }
 
@@ -149,7 +150,7 @@ export class Matchmaker {
       const seasons = new Map<Mode, number>();
       read.forEach((r, i) => {
         if (r.status === 'fulfilled') seasons.set(modes[i], r.value);
-        else console.error(`queue matching: could not read the ${modes[i]} season`, r.reason);
+        else console.error(`queue matching: could not read the ${modes[i]} season`, forLog(r.reason));
       });
       this.prune();
       const now = this.host.now();

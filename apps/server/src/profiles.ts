@@ -1,6 +1,7 @@
 import { cosmetic, lessonById, NO_COSMETICS, unlockedCosmetics, type Equipped } from '@forkfall/engine';
 import { join } from 'node:path';
 import type { Address } from 'viem';
+import { remember } from './remember.ts';
 import { readJsonOrSetAside, writeFileAtomic } from './state.ts';
 
 export interface Profile extends Equipped {
@@ -41,8 +42,12 @@ export class Profiles {
   /** Season pass cosmetics earned (the referee's quest tracker): set once both exist. */
   passUnlocked?: (address: string) => string[];
 
-  async unlocked(address: Address): Promise<string[]> {
-    const counts = (await this.owned?.(address)) ?? new Map<number, number>();
+  /** For looking at a profile. Equipping checks the balances as they are. */
+  private recentlyOwned = remember(async (a) => (await this.owned?.(a as Address)) ?? null, 30_000);
+
+  /** What this wallet may equip: `recent` balances are up to half a minute old. */
+  async unlocked(address: Address, balances: 'now' | 'recent' = 'now'): Promise<string[]> {
+    const counts = (await (balances === 'now' ? this.owned?.(address) : this.recentlyOwned(address.toLowerCase()))) ?? new Map<number, number>();
     return [...unlockedCosmetics((id) => counts.get(id) ?? 0, this.get(address).lessons), ...(this.passUnlocked?.(address) ?? [])];
   }
 

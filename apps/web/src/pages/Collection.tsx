@@ -21,7 +21,7 @@ import { useParticles } from '../lib/particles.ts';
 import { sfx } from '../lib/sfx.ts';
 import { useMyCosmetics } from '../lib/useMyCosmetics.ts';
 import { RACE_COLOR, RACE_INFO } from '../game/meta.ts';
-import { LOGO_MARK, spriteSvg } from '../lib/art.ts';
+import { LOGO_MARK, ponchoArt, sprite } from '../lib/art.ts';
 
 const RACE_CODE: Record<Race, number> = { agents: 1, prophets: 2, brokers: 3, degens: 4 };
 const RARITY_CODE: Record<Rarity, number> = { common: 0, uncommon: 1, rare: 2, legendary: 3 };
@@ -289,7 +289,7 @@ function CollectionLive({ chainId }: { chainId: number }) {
         <div className="starter-grid">
           {RACES.map((race, i) => (
             <div key={race} className={`starter ${claimed[i] ? 'done' : ''}`} style={{ ['--rc' as string]: RACE_COLOR[race] }}>
-              <img src={spriteSvg(RACE_INFO[race].sprite)} alt="" />
+              <img {...sprite(RACE_INFO[race].sprite)} alt="" />
               <div className="st-text">
                 <b>{RACE_INFO[race].name}</b>
                 <small>{RACE_INFO[race].chain} · 30 cards</small>
@@ -307,7 +307,7 @@ function CollectionLive({ chainId }: { chainId: number }) {
         <h2 id="packs-h" className="sub">Packs</h2>
         <div className="packs-layout">
           <div className="panel shop">
-            <div className={`pack-art big kind-${kind}`} aria-hidden><img src={kind === 1 ? spriteSvg(48) : LOGO_MARK} alt="" /><span>{KINDS[kind].short.toUpperCase()}</span></div>
+            <div className={`pack-art big kind-${kind}`} aria-hidden><img src={kind === 1 ? ponchoArt(48) : LOGO_MARK} alt="" /><span>{KINDS[kind].short.toUpperCase()}</span></div>
             <div className="shop-body">
               <div className="kind-tabs" role="radiogroup" aria-label="Booster">
                 {KINDS.map((k, i) => (
@@ -389,7 +389,7 @@ function CollectionLive({ chainId }: { chainId: number }) {
                   const wait = block !== undefined ? Number(revealBlock - block + 1n) : null;
                   return (
                     <li key={String(id)} className="pack-row">
-                      <div className={`pack-art kind-${k}`} aria-hidden><img src={k === 1 ? spriteSvg(48) : LOGO_MARK} alt="" /></div>
+                      <div className={`pack-art kind-${k}`} aria-hidden><img src={k === 1 ? ponchoArt(48) : LOGO_MARK} alt="" /></div>
                       <div className="pr-text"><b>{KINDS[k]?.short ?? 'Set 1'} pack #{String(id)}</b><small className="muted">{ready ? 'Ready to open' : queued || (vrf && !vrfOn) ? 'Open your older packs first' : vrf ? 'Waiting for verifiable randomness (Chainlink VRF)…' : wait !== null && wait > 0 ? `Sealing… ${wait} block${wait === 1 ? '' : 's'}` : '…'}</small></div>
                       {canRetry
                         ? <button className="btn" disabled={tx.busy} onClick={() => retry(id)} title="Chainlink hasn't answered for a while: ask again (the first answer to arrive counts)">Request again</button>

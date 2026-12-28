@@ -9,6 +9,9 @@ import {
   parseAbiItem, type Address, type Hex, type LocalAccount, type PublicClient,
 } from 'viem';
 
+/** How long pages are shown the same season before it is read again. */
+const SEASON_KEEP_MS = 60_000;
+
 const TESTNETS = new Set([31337, 84532, 46630, 11155111]);
 
 export const BASE_SEPOLIA = 84532;
@@ -47,6 +50,9 @@ export interface Preflight { ok: boolean; errors: string[]; warnings: string[]; 
 export class Chain {
   readonly client?: PublicClient;
   readonly rpcUrl?: string;
+  private lastSeason?: { season: number; at: number };
+  /** A read by recentSeason() in progress, shared by everyone who asks meanwhile. */
+  private seasonRead?: Promise<number>;
   /**
    * @param book address book from contracts/deployments/<chainId>.json (null = not deployed / off-chain)
    * @param rpcUrl enables on-chain checks; ignored without a book
@@ -79,7 +85,7 @@ export class Chain {
       const rpcChain = await this.client.getChainId();
       if (rpcChain !== this.book.chainId) r.errors.push(`RPC is on chain ${rpcChain}, address book is for ${this.book.chainId}`);
     } catch (e) {
-      r.errors.push(`RPC unreachable: ${(e as Error).message.split('\n')[0]}`);
+      r.errors.push(`RPC unreachable: ${String(forLog(e)).split('\n')[0]}`);
       r.ok = false;
       return r;
     }
@@ -129,9 +135,26 @@ export class Chain {
     if (!this.client || !this.book?.SeasonPass) return false;
     return this.client.readContract({ address: this.book.SeasonPass as Address, abi: seasonPassAbi, functionName: 'hasPass', args: [season, a] });
   }
+  /** The current season, read from the chain: a rated result only settles with the exact one. */
   async season(): Promise<number> {
     if (!this.client) return 1;
-    return Number(await this.client.readContract({ address: this.book!.MatchSettlement, abi: matchSettlementAbi, functionName: 'currentSeason' }));
+    const season = Number(await this.client.readContract({ address: this.book!.MatchSettlement, abi: matchSettlementAbi, functionName: 'currentSeason' }));
+    this.lastSeason = { season, at: Date.now() };
+    return season;
+  }
+  /** The season for pages: a minute or so old while the RPC answers, and the last known one while it doesn't. */
+  async recentSeason(): Promise<number> {
+    const last = this.lastSeason;
+    if (!this.client || !last) return this.season();
+    const age = Date.now() - last.at;
+    if (age <= SEASON_KEEP_MS) return last.season;
+    this.seasonRead ??= this.season().catch((e) => {
+      console.error(`could not read the season; still showing ${last.season}: ${publicError(e)}`);
+      last.at = Date.now(); // a failed read waits its turn too, so a down RPC isn't hammered
+      return last.season;
+    }).finally(() => { this.seasonRead = undefined; });
+    // Nobody waits for the refresh, unless the page would show what was true when somebody last asked, hours ago.
+    return age > 10 * SEASON_KEEP_MS ? this.seasonRead : last.season;
   }
   /** The player's ranked rating this season, or null off-chain (the contract reports START_RATING before any game). */
   async rating(season: number, player: Address): Promise<number | null> {
@@ -165,8 +188,10 @@ export interface RefereeSettler {
   isSettled(matchId: Hex, playerA: Address, playerB: Address): Promise<boolean>;
   /** Submits `settleByReferee` and resolves with the tx hash once it is mined successfully. */
   settleByReferee(result: MatchResult, winnerSig: Hex): Promise<Hex>;
-  /** Submits a fully signed result (`settle`); used for league matches, where agents don't settle themselves. */
+  /** Submits a fully signed result (`settle`); used for league draws, where agents don't settle themselves. */
   settle(result: MatchResult, sigA: Hex, sigB: Hex, refereeSig: Hex): Promise<Hex>;
+  /** A smart wallet, or an ordinary one delegated to a contract (EIP-7702): its code answers for its signatures. */
+  hasCode(wallet: Address): Promise<boolean>;
 }
 
 /** Simulate (so reverts surface with their reason and cost no gas), send, wait for success. */
@@ -240,13 +265,13 @@ export function metricsChain(chain: Chain): import('./metrics.ts').MetricsChain 
     head: async () => Number(await client.getBlockNumber()),
     async events(from, to) {
       const range = { fromBlock: BigInt(from), toBlock: BigInt(to) };
-      const [packs, crafts] = await Promise.all([
-        client.getLogs({ address: book.PackSale as Address, event: packOpened, ...range }),
-        client.getLogs({ address: book.Crafting as Address, event: crafted, ...range }),
-      ]);
+      // One read for both: this runs all day, and log reads are among the most expensive calls on an RPC plan.
+      const logs = await client.getLogs({ address: [book.PackSale as Address, book.Crafting as Address], events: [packOpened, crafted], ...range });
       const out: import('./metrics.ts').ChainEvent[] = [];
-      for (const l of packs) out.push({ kind: 'pack', owner: l.args.owner!, at: await stamp(l.blockNumber!) });
-      for (const l of crafts) out.push({ kind: 'craft', owner: l.args.player!, at: await stamp(l.blockNumber!) });
+      for (const l of logs) {
+        const at = await stamp(l.blockNumber!);
+        out.push(l.eventName === 'PackOpened' ? { kind: 'pack', owner: l.args.owner!, at } : { kind: 'craft', owner: l.args.player!, at });
+      }
       return out;
     },
   };
@@ -289,6 +314,7 @@ export function refereeSettler(chain: Chain, referee: LocalAccount): RefereeSett
       client.readContract({ address, abi: matchSettlementAbi, functionName: 'settledFor', args: [matchId, playerA, playerB] }),
     settleByReferee: (result, winnerSig) => send(address, matchSettlementAbi, 'settleByReferee', [forContract(result), winnerSig]),
     settle: (result, sigA, sigB, refereeSig) => send(address, matchSettlementAbi, 'settle', [forContract(result), sigA, sigB, refereeSig]),
+    hasCode: async (wallet) => { const code = await client.getCode({ address: wallet }); return !!code && code !== '0x'; },
   };
 }
 
@@ -365,10 +391,22 @@ export function revertReason(e: unknown): string {
   if (e instanceof BaseError) {
     const rev = e.walk((x) => x instanceof ContractFunctionRevertedError) as ContractFunctionRevertedError | null;
     if (rev?.data?.errorName) return `${rev.data.errorName}(${(rev.data.args ?? []).join(', ')})`;
-    return e.shortMessage;
   }
-  return (e as Error).message;
+  return publicError(e);
 }
+
+/**
+ * What anyone may read of an error. viem's full messages quote the request, with the RPC URL and the provider's API key
+ * in it, so they never go into a response, a match snapshot or a saved file.
+ */
+export function publicError(e: unknown): string {
+  return withoutUrls(e instanceof BaseError ? e.shortMessage : e instanceof Error ? e.message : String(e));
+}
+const withoutUrls = (text: string) => text.replace(/\b(?:https?|wss?):\/\/[^\s"')]+/g, '(RPC)');
+/** The same for the server's own log, which is copied into issues and chats: everything viem says, without the key. */
+export const forLog = (e: unknown): unknown => (e instanceof BaseError ? withoutUrls(e.message) : e);
+/** The error came from talking to the chain, not from the request. */
+export const isChainError = (e: unknown): boolean => e instanceof BaseError;
 
 /** Referee attestations in HumanRegistry (needs ATTESTOR_ROLE and testnet ETH on the referee key). */
 export interface HumanAttestor {

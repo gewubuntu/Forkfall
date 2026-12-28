@@ -1,8 +1,11 @@
 import { Component, lazy, Suspense, useLayoutEffect, type ComponentType, type ReactNode } from 'react';
+import { knowsWallet } from './lib/boot.ts';
 import { isChunkLoadError, reloadForNewBuild } from './lib/chunkReload.ts';
-import { NavLink, Route, Routes, useLocation } from 'react-router';
+import { Link, NavLink, Route, Routes, useLocation } from 'react-router';
 import { useAuth } from './auth/AuthProvider.tsx';
 import { Logo } from './components/Logo.tsx';
+import { useConnectModal } from './components/ConnectModal.tsx';
+import { TestnetBanner } from './components/TestnetBanner.tsx';
 import { WalletButton } from './components/WalletButton.tsx';
 import { ComingSoon, Home } from './pages/Home.tsx';
 import { Landing } from './pages/Landing.tsx';
@@ -24,6 +27,8 @@ const Matches = page(() => import('./pages/Matches.tsx'), 'Matches');
 const Pass = page(() => import('./pages/Pass.tsx'), 'Pass');
 const Sealed = page(() => import('./pages/Sealed.tsx'), 'Sealed');
 const Play = page(() => import('./pages/Play.tsx'), 'Play');
+const Run = page(() => import('./pages/Run.tsx'), 'Run');
+const Puzzle = page(() => import('./pages/Puzzle.tsx'), 'Puzzle');
 const Profile = page(() => import('./pages/Profile.tsx'), 'Profile');
 const Replay = page(() => import('./pages/Replay.tsx'), 'Replay');
 const pageLoading = <div className="gate"><span className="spinner" aria-label="Loading" /></div>;
@@ -52,18 +57,24 @@ class PageErrorBoundary extends Component<{ children: ReactNode; path: string },
 }
 
 const NAV = [
-  { to: '/play', label: 'Play' },
-  { to: '/pass', label: 'Pass' },
-  { to: '/collection', label: 'Collection' },
-  { to: '/decks', label: 'Decks' },
-  { to: '/matches', label: 'Matches' },
+  { to: '/play', label: 'Play', icon: 'M4 3h3v2h3v2h3v2h2v2h-2v2h-3v2H7v2H4z' },
+  { to: '/pass', label: 'Pass', icon: 'M3 4h14v5h-3v2h3v5H3v-5h3V9H3zM9 7v2h2V7zM9 11v2h2v-2z' },
+  { to: '/collection', label: 'Collection', icon: 'M3 5h8v12H3zM12 3h5v12h-4v-2h2V5h-3z' },
+  { to: '/decks', label: 'Decks', icon: 'M3 3h14v3H3zM3 8h14v3H3zM3 13h14v3H3z' },
+  { to: '/matches', label: 'Matches', icon: 'M4 3h2v14H4zM7 4h9v2h-2v3h2v2H7z' },
 ];
+const HOME_ICON = 'M9 2h2v2h2v2h2v2h2v9h-5v-5H8v5H3V8h2V6h2V4h2z';
+/** Tab icons on the art's own pixel grid. */
+const TabIcon = ({ d }: { d: string }) => <svg viewBox="0 0 20 20" width="20" height="20" fill="currentColor" shapeRendering="crispEdges" aria-hidden><path fillRule="evenodd" d={d} /></svg>;
 
 export function App() {
   const auth = useAuth();
+  const modal = useConnectModal();
   const signedIn = auth.status === 'signedIn';
   const path = useLocation().pathname;
   // A replay (/matches/:id) is a board too; the match list (/matches) is not.
+  // The front page needs neither the referee nor a wallet: it shows while the config loads, and when it can't.
+  const landing = path === '/' && !auth.wallet && (auth.status === 'disconnected' || !knowsWallet());
   const inMatch = path.startsWith('/match/') || path.startsWith('/learn/') || /^\/matches\/[^/]/.test(path);
   // Phones hide the header and banner on the board and lock pull-to-refresh (game.css, html.in-match). Set before
   // the first paint, or the board jumps up when the header disappears (a layout shift).
@@ -74,8 +85,8 @@ export function App() {
 
   return (
     <>
-      <div className="testnet-banner">Testnet alpha: no real value. Never use a wallet that holds real funds.</div>
-      <header className="header">
+      <TestnetBanner />
+      <header className={`header${landing ? ' header-over' : ''}`}>
         <Logo />
         {signedIn && (
           <nav className="nav" aria-label="Main">
@@ -89,16 +100,20 @@ export function App() {
       {signedIn && <ChallengeAlert />}
       {signedIn && !inMatch && (
         <nav className="mobile-nav" aria-label="Main">
-          <NavLink to="/" end>Home</NavLink>
-          {NAV.map((n) => <NavLink key={n.to} to={n.to}>{n.label}</NavLink>)}
+          <NavLink to="/" end><TabIcon d={HOME_ICON} />Home</NavLink>
+          {NAV.map((n) => <NavLink key={n.to} to={n.to}><TabIcon d={n.icon} />{n.label}</NavLink>)}
         </nav>
       )}
     </>
   );
 
   function body() {
+    if (landing) return <Landing onConnect={modal.open} />;
     // Lessons run entirely in the browser: no wallet, no sign-in, not even the server.
     if ((path === '/learn' || path.startsWith('/learn/')) && auth.status !== 'loading') return <Learn />;
+    // Fork Run too: a whole game mode with nothing to sign.
+    if (path === '/run' && auth.status !== 'loading') return <Run />;
+    if (path === '/puzzle' && auth.status !== 'loading') return <Puzzle />;
     // The economy page is public: no wallet, no sign-in.
     if (path === '/economy' && auth.status !== 'loading') return <Economy />;
     // The alpha numbers are public aggregates too.
@@ -113,13 +128,17 @@ export function App() {
       case 'offline':
         return (
           <div className="gate"><div className="card">
-            <h2>Server offline</h2>
-            <p className="lead">The Forkfall referee server is not reachable. Start it with <span className="mono">pnpm server</span> and reload.</p>
-            <button className="btn" onClick={() => location.reload()}>Retry</button>
+            <h2>Can’t reach the game server</h2>
+            <p className="lead">Matches, your collection and quests need it. Your cards are safe on-chain. Fork Run and the daily puzzle work without it.</p>
+            <div className="row-end">
+              <button className="btn btn-primary" onClick={() => location.reload()}>Try again</button>
+              <Link className="btn" to="/run">Play Fork Run</Link>
+              <Link className="btn" to="/puzzle">Daily puzzle</Link>
+            </div>
           </div></div>
         );
       case 'disconnected':
-        return <Landing />;
+        return <Landing onConnect={modal.open} />;
       case 'wrongChain':
       case 'needsSignIn':
       case 'signingIn':

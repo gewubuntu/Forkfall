@@ -6,7 +6,7 @@ import {
 import { commitSeed, ZERO32, type SealedRunView, type SealedStatus } from '@forkfall/sdk';
 import { join } from 'node:path';
 import { keccak256, toHex, type Address, type Hex } from 'viem';
-import { ApiError } from './lobby.ts';
+import { ApiError, isBytes32 } from './lobby.ts';
 import type { Match, Seatholder } from './lobby/types.ts';
 import type { Quests } from './quests.ts';
 import { readJsonOrSetAside, writeFileAtomic } from './state.ts';
@@ -21,7 +21,6 @@ const KEEP_MS = 90 * DAY_MS;
 const MAX_RUNS = 10_000;
 /** Server seeds waiting for their run to start (memory only: a restart just issues a new commitment). */
 const MAX_PENDING = 5_000;
-const HEX32 = /^0x[0-9a-fA-F]{64}$/;
 
 interface Run {
   id: string;
@@ -161,8 +160,8 @@ export class Sealed {
   /** Start today's free run: the pool is rolled from the committed server seed, your share and the run id. */
   start(address: string, share: string, commit: string): SealedStatus {
     const a = lc(address);
-    if (!HEX32.test(share ?? '')) throw new ApiError(400, 'share (bytes32) required');
-    if (!HEX32.test(commit ?? '')) throw new ApiError(400, 'commit (the bytes32 commitment you were shown) required');
+    if (!isBytes32(share)) throw new ApiError(400, 'share (bytes32) required');
+    if (!isBytes32(commit)) throw new ApiError(400, 'commit (the bytes32 commitment you were shown) required');
     const open = this.openRun(a);
     if (open) throw new ApiError(409, 'finish or abandon your open run first');
     const today = questDay(this.now());
@@ -201,7 +200,7 @@ export class Sealed {
   /** Join the queue: same record first, a house bot after 45 s. */
   async enqueue(address: Address, seedCommit: string, declaredAgent: boolean): Promise<SealedStatus> {
     const a = lc(address);
-    if (!HEX32.test(seedCommit ?? '')) throw new ApiError(400, 'seedCommit (bytes32) required');
+    if (!isBytes32(seedCommit)) throw new ApiError(400, 'seedCommit (bytes32) required');
     const run = this.requireOpen(a);
     this.reconcile(run);
     if (!run.deck) throw new ApiError(409, 'build your deck first');

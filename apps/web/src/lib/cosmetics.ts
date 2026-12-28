@@ -1,6 +1,6 @@
 import { cosmetic } from '@forkfall/engine';
 
-// Pure helpers, no wallet or auth code: card backs and lesson progress are used by lesson pages too (lesson.html).
+// Pure helpers, no wallet or auth code: card backs and lesson progress are used by lesson pages too (light.html).
 // The signed-in player's profile hook is in useMyCosmetics.ts.
 
 /** Finished lessons are remembered in the browser (they work without a wallet) and synced once you sign in. */

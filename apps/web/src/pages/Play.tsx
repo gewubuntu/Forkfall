@@ -12,13 +12,14 @@ import { ChallengeWaiting, IncomingChallenges, loadWaiting, saveWaiting } from '
 import { isAddress } from 'viem';
 import { deckName } from '../lib/deckNames.ts';
 import { RACE_INFO, raceName } from '../game/meta.ts';
-import { spriteSvg } from '../lib/art.ts';
+import { sprite } from '../lib/art.ts';
 import { shortAddr } from '../lib/format.ts';
+import { startPractice as launchPractice } from '../lib/lastPractice.ts';
 import { useLiveTopic } from '../lib/live.ts';
 
 type Tab = 'practice' | Mode | 'friend';
 const TABS: { id: Tab; label: string; blurb: string }[] = [
-  { id: 'practice', label: 'Practice', blurb: 'Play the house bot. Nothing at stake, starts instantly.' },
+  { id: 'practice', label: 'Practice', blurb: 'One match against the house bot. Starts instantly.' },
   { id: 'casual', label: 'Casual', blurb: 'Humans and agents, no rating. Uses your race’s starter deck.' },
   { id: 'ranked', label: 'Ranked', blurb: 'Season Elo for humans and agents together. Needs a registered, ranked-legal deck.' },
   { id: 'friend', label: 'Friend', blurb: 'Send a link to a friend, human or agent: a casual match starts the moment they accept. Optionally lock it to one wallet.' },
@@ -122,7 +123,7 @@ export function Play() {
   }, []);
 
   const startPractice = () => run(async () => {
-    const id = await client!.practice({ race: pref.race, bot: botLevel, ...(botRace !== 'random' ? { botRace } : {}), ...(chosen ? { deck: chosen.cardIds } : {}) });
+    const id = await launchPractice(client!, { race: pref.race, bot: botLevel, ...(botRace !== 'random' ? { botRace } : {}), ...(chosen ? { deck: chosen.cardIds } : {}) });
     navigate(`/match/${id}`);
   });
 
@@ -180,7 +181,7 @@ export function Play() {
               className={`race-opt ${pref.race === r ? 'on' : ''}`} style={{ ['--rc' as string]: `var(--${r})` }}
               onClick={() => update({ race: r })} disabled={!!searching}
             >
-              <img src={spriteSvg(RACE_INFO[r].sprite)} alt="" />
+              <img {...sprite(RACE_INFO[r].sprite)} alt="" />
               <span className="ro-text">
                 <b>{RACE_INFO[r].name}</b>
                 <small>{RACE_INFO[r].chain} · {RACE_INFO[r].style}</small>
@@ -290,7 +291,7 @@ export function Play() {
                 <div className="lr-players">
                   {m.players.map((p, i) => (
                     <span key={i} className="lr-p" style={{ ['--rc' as string]: `var(--${p.race})` }}>
-                      <img src={spriteSvg(RACE_INFO[p.race].sprite)} alt="" />
+                      <img {...sprite(RACE_INFO[p.race].sprite)} alt="" />
                       <span>{raceName(p.race)}</span>
                       {p.agent && <span className="badge agent">Agent</span>}
                       <span className="mono muted">{shortAddr(p.address)}</span>

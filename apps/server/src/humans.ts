@@ -1,6 +1,6 @@
 import { humanMethodId, type HumanMethod } from '@forkfall/sdk';
 import type { Address } from 'viem';
-import type { Chain, HumanAttestor } from './chain.ts';
+import { publicError, type Chain, type HumanAttestor } from './chain.ts';
 import { ApiError } from './lobby.ts';
 
 /**
@@ -81,7 +81,7 @@ export class HumanVerification {
     await v.check(player, body);
     const expiresAt = v.validDays ? Math.floor(Date.now() / 1000) + v.validDays * 86_400 : 0;
     const tx = await this.attestor.attest(player, humanMethodId(v.id), expiresAt).catch((e) => {
-      throw new ApiError(502, `attestation failed: ${(e as Error).message}`);
+      throw new ApiError(502, `attestation failed: ${publicError(e)}`);
     });
     return { tx, ...(await this.status(player)) };
   }

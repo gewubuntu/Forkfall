@@ -1,4 +1,3 @@
-import { spriteDataUri } from '@forkfall/art';
 import type { Faction } from '@forkfall/engine';
 import type { CSSProperties } from 'react';
 import atlas from 'virtual:forkfall-sprites';
@@ -11,18 +10,6 @@ const PALETTES: Record<Faction, string[]> = {
   degens: ['#3b0a2a', '#ff4fa8', '#b6f23c', '#ffffff'],
   neutral: ['#1f2430', '#8390a8', '#cfd6e4', '#5d6679'],
 };
-
-/** Generated Poncho artwork as separate WebP files (fetched only when a Poncho card is on screen). */
-const PONCHO_WEB: Record<number, string> = Object.fromEntries(
-  Object.entries(import.meta.glob<string>('../assets/poncho/*.webp', { eager: true, query: '?url', import: 'default' }))
-    .map(([path, url]) => [Number(/(\d+)\.webp$/.exec(path)![1]), url]),
-);
-
-/**
- * Card art: the pixel sprite from @forkfall/art (the same generator the on-chain metadata uses), or the Poncho
- * artwork's WebP file where one exists.
- */
-export const spriteSvg = (cardId: number): string => PONCHO_WEB[cardId] ?? spriteDataUri(cardId);
 
 // The atlas image and grid, plus the screen's device pixel ratio for integer-pixel sprite sizes (game.css .gc-sprite).
 if (typeof document !== 'undefined') {
@@ -38,16 +25,47 @@ if (typeof document !== 'undefined') {
   dppx();
 }
 
+/** Generated Poncho artwork as separate WebP files (fetched only when a Poncho card is on screen). */
+const PONCHO_WEB: Record<number, string> = Object.fromEntries(
+  Object.entries(import.meta.glob<string>('../assets/poncho/*.webp', { eager: true, query: '?url', import: 'default' }))
+    .map(([path, url]) => [Number(/(\d+)\.webp$/.exec(path)![1]), url]),
+);
+
 /**
- * How GameCard draws a card's art: a cell of the build-time sprite atlas (one decoded PNG for the whole set), or an
- * image URL (Poncho artwork, or a card the atlas doesn't have).
+ * Card art comes from the build-time sprite atlas (one decoded PNG for the whole set, drawn by the generator the
+ * on-chain metadata uses), or from a WebP file for the Poncho set. No sprite is generated in the browser.
  */
-export function spriteArt(cardId: number): { src: string } | { style: CSSProperties } {
+const cellOf = (cardId: number): { ax: number; ay: number } => {
+  const i = atlas.index[cardId] ?? 0;
+  return { ax: i % atlas.cols, ay: Math.floor(i / atlas.cols) };
+};
+export const ponchoArt = (cardId: number): string | undefined => PONCHO_WEB[cardId];
+
+/** For GameCard's `.gc-sprite` (game.css), which sizes the sprite in whole device pixels. */
+export function spriteCell(cardId: number): CSSProperties {
+  const { ax, ay } = cellOf(cardId);
+  return { ['--ax' as string]: ax, ['--ay' as string]: ay };
+}
+
+const SPRITE = 32;
+/** An empty picture with a sprite's proportions: the art is painted behind it. */
+const EMPTY = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${SPRITE} ${SPRITE}'/%3E`;
+
+/**
+ * Props for an `<img>` showing a card's art at whatever size its styles give it: `<img {...sprite(8)} alt="" />`. The art
+ * is a background, which runs under padding: give a tile its margin with a border in the tile's colour.
+ */
+export function sprite(cardId: number, style?: CSSProperties): { src: string; style?: CSSProperties } {
   const poncho = PONCHO_WEB[cardId];
-  if (poncho) return { src: poncho };
-  const i = atlas.index[cardId];
-  if (i === undefined) return { src: spriteDataUri(cardId) };
-  return { style: { ['--ax' as string]: i % atlas.cols, ['--ay' as string]: Math.floor(i / atlas.cols) } };
+  if (poncho) return { src: poncho, style };
+  const { ax, ay } = cellOf(cardId);
+  const w = atlas.cols * atlas.cell, h = atlas.rows * atlas.cell;
+  // Percentages: of the image itself for the size, of the leftover space (image minus one sprite) for the position.
+  const at = (cell: number, size: number) => `${((cell * atlas.cell + atlas.pad) / (size - SPRITE)) * 100}%`;
+  return {
+    src: EMPTY,
+    style: { backgroundImage: 'var(--atlas-url)', backgroundRepeat: 'no-repeat', backgroundSize: `${(w / SPRITE) * 100}% ${(h / SPRITE) * 100}%`, backgroundPosition: `${at(ax, w)} ${at(ay, h)}`, imageRendering: 'pixelated', ...style },
+  };
 }
 
 function rng(seed: number) {

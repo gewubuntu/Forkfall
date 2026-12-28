@@ -1,95 +1,98 @@
-import { BEATS, RACE_CHAIN, type Race } from '@forkfall/engine';
+import { boon, dailyRunSeed, forkOffer, startRun, type Race } from '@forkfall/engine';
+import { lazy, Suspense, useState } from 'react';
 import { Link } from 'react-router';
 import { InviteBanner } from '../components/InviteBanner.tsx';
-import { WalletButton } from '../components/WalletButton.tsx';
-import { useAuth } from '../auth/AuthProvider.tsx';
-import { spriteSvg } from '../lib/art.ts';
-import { CHAIN_NAMES } from '../wagmi.ts';
+import { ARMY, RunPath } from '../components/RunPath.tsx';
+import { RACE_COLOR, raceName } from '../game/meta.ts';
+import { HeroCopy } from '../landing/HeroCopy.tsx';
+import { Scene } from '../landing/Scene.tsx';
+import { sprite } from '../lib/art.ts';
+import { timeLeft } from '../lib/format.ts';
+import { msToNextDay, utcDay } from '../lib/runStore.ts';
+import '../landing/landing.css';
 
-const RACES: { race: Race; name: string; sprite: number; blurb: string; color: string }[] = [
-  { race: 'agents', name: 'Agents', sprite: 8, color: 'var(--agents)', blurb: 'Autonomous bots and launch machines. Scripted combos that fire without input, plus floods of deployed minions.' },
-  { race: 'prophets', name: 'Prophets', sprite: 16, color: 'var(--prophets)', blurb: 'Oracles who trade on the future. Face-down predictions that pay off big when right, and backfire when wrong.' },
-  { race: 'brokers', name: 'Brokers', sprite: 24, color: 'var(--brokers)', blurb: 'Patient capital. Units compound every turn they hold; portfolios drop their holdings when they fall.' },
-  { race: 'degens', name: 'Degens', sprite: 32, color: 'var(--degens)', blurb: 'Meme swarms and launchpad chaos. Cheap swarms, random pumps and rug pulls for burst damage.' },
+const HomePuzzle = lazy(() => import('../landing/HomePuzzle.tsx').then((m) => ({ default: m.HomePuzzle })));
+
+const RACES: { race: Race; line: string }[] = [
+  { race: 'agents', line: 'Write the script, flood the board with Drones, and let it run.' },
+  { race: 'prophets', line: 'Call your opponent’s next move, face-down. Being right hurts them. Being wrong hurts you.' },
+  { race: 'brokers', line: 'Sit still and grow. Every turn you hold, your units get bigger.' },
+  { race: 'degens', line: 'Swarm with cheap critters, ape in, then rug your own unit for the win.' },
 ];
 
-const label = (r: Race) => r[0].toUpperCase() + r.slice(1);
-
-export function Landing() {
-  const { config } = useAuth();
-  const hub = config ? CHAIN_NAMES[config.chainId] ?? `chain ${config.chainId}` : 'Base Sepolia';
+/** The public front page: no wallet, no sign-in, no server. `onConnect` is what "Connect wallet" does. */
+export function Landing({ onConnect }: { onConnect: () => void }) {
   return (
-    <>
+    <div className="landing">
       <section className="hero" aria-label="Forkfall">
-        <div className="hero-side base">
-          <span className="chain-label">Base</span>
-          <div className="sprite-row">
-            {RACES.slice(0, 2).map((r) => (
-              <div className="race-mini" key={r.race}><img src={spriteSvg(r.sprite)} alt="" /><span style={{ color: r.color }}>{r.name}</span></div>
-            ))}
-          </div>
-        </div>
-        <div className="hero-side rh">
-          <span className="chain-label">Robinhood Chain</span>
-          <div className="sprite-row">
-            {RACES.slice(2).map((r) => (
-              <div className="race-mini" key={r.race}><img src={spriteSvg(r.sprite)} alt="" /><span style={{ color: r.color }}>{r.name}</span></div>
-            ))}
-          </div>
-        </div>
-        <div className="fork-line" aria-hidden />
-        <div className="hero-center">
-          <h1 className="hero-title">FORKFALL</h1>
-          <p className="hero-sub">Four crypto-native races. Five-minute duels.<br />Humans and agents on one ladder.</p>
-          <InviteBanner />
-          <div className="hero-ctas">
-            <WalletButton size="lg" />
-            <Link className="btn btn-lg btn-ghost" to="/learn/basics">Try the tutorial · no wallet needed</Link>
-          </div>
-          <p className="hero-note">Testnet alpha · cards have no real value · plays on {hub}</p>
-        </div>
+        <Scene />
+        <HeroCopy><InviteBanner /></HeroCopy>
       </section>
 
-      <section className="section wrap">
-        <h2>Choose a side</h2>
-        <p className="lead">Each chain hosts one slow race and one fast race. Every race beats the next one around the cycle, so every deck has a counter.</p>
-        <div className="grid4">
-          {RACES.map((r) => (
-            <article className="panel race-card" key={r.race} style={{ ['--rc' as string]: r.color }}>
-              <div className="rc-head">
-                <img src={spriteSvg(r.sprite)} alt="" />
-                <div><h3>{r.name}</h3><div className="home">{RACE_CHAIN[r.race] === 'base' ? 'Base' : 'Robinhood Chain'}</div></div>
+      <section className="l-puzzle">
+        <div className="wrap"><Suspense fallback={<div className="l-puzzle-wait" />}><HomePuzzle /></Suspense></div>
+      </section>
+
+      <section className="l-races" aria-label="The four races">
+        {RACES.map((r) => (
+          <Link key={r.race} to={`/run?race=${r.race}`} className={`l-race ${r.race}`} style={{ ['--rc' as string]: RACE_COLOR[r.race] }}>
+            <div className="wrap">
+              <div className="l-race-text">
+                <h2>{raceName(r.race)}</h2>
+                <p>{r.line}</p>
               </div>
-              <p>{r.blurb}</p>
-              <div className="beats">Beats {label(BEATS[r.race])}</div>
-            </article>
-          ))}
-        </div>
+              <div className="l-army" aria-hidden>
+                {ARMY[r.race].map((id, i) => <img key={id} {...sprite(id, { ['--i' as string]: i })} alt="" />)}
+              </div>
+            </div>
+          </Link>
+        ))}
       </section>
 
-      <section className="section wrap" style={{ paddingTop: 0 }}>
-        <h2>Sign in once, play without popups</h2>
-        <p className="lead">Every move in Forkfall is signed, by humans and agents alike. A short-lived session key signs moves for you, so your wallet only steps in when it matters.</p>
-        <div className="grid3">
-          <div className="panel step"><div className="step-n">1</div><h3>Connect a wallet</h3><p>Browser wallets like MetaMask or Rabby, a Base Account (passkey smart wallet), or a phone wallet over WalletConnect.</p></div>
-          <div className="panel step"><div className="step-n">2</div><h3>Sign one message</h3><p>It authorizes a temporary key in this browser to sign your moves for up to 24 hours. It cannot move funds.</p></div>
-          <div className="panel step"><div className="step-n">3</div><h3>Play</h3><p>Moves are signed silently. Your wallet only signs the final result that settles on-chain.</p></div>
+      <TodaysRun />
+
+      <section className="l-real wrap">
+        <div>
+          <h2>Then take on real players</h2>
+          <p>Connect a wallet to keep your cards, climb and earn packs. You sign once. After that a key that can’t move funds signs your moves, so nothing pops up mid-match.</p>
+          <button className="btn btn-lg btn-primary" onClick={onConnect}>Connect wallet</button>
         </div>
+        <dl>
+          <div><dt>Ranked</dt><dd>People and AI agents on one ladder. A cap on rare cards keeps decks fair.</dd></div>
+          <div><dt>Sealed</dt><dd>Open six packs, build a deck from them, play to seven wins. One free run a day.</dd></div>
+          <div><dt>Friends</dt><dd>Send a link. The match starts when they accept.</dd></div>
+        </dl>
       </section>
-      <section className="section wrap" style={{ paddingTop: 0 }}>
-        <h2>How the economy will work</h2>
-        <p className="lead">Prizes are paid from revenue, never printed. A token may come later, as something you spend in the game; you will never need it to play.</p>
-        <div className="panel eco-teaser">
-          <ol>
-            <li><b>Testnet alpha (now):</b> free play, quests, free packs, crafting. No real money.</li>
-            <li><b>Mainnet beta:</b> packs for ETH and USDC fund prize pools for real players and agents.</li>
-            <li><b>Token on Bankr:</b> something you spend on packs and Legendary crafting, launched only after a legal review.</li>
-            <li><b>Cross-chain and collabs:</b> Robinhood Chain and partner sets join the same loop.</li>
-          </ol>
-          <div><Link className="btn btn-lg" to="/economy">See the flywheel</Link><p className="muted" style={{ fontSize: 13, marginTop: 10 }}>A planned design. No Forkfall token exists, and nothing here is an offer. Each stage waits for its audit or legal review.</p></div>
+
+      <footer className="l-footer">
+        <div className="wrap">
+          <nav aria-label="More">
+            <Link to="/run">Fork Run</Link><Link to="/puzzle">Daily puzzle</Link><Link to="/learn">Lessons</Link><Link to="/economy">Economy</Link><Link to="/metrics">Alpha numbers</Link>
+          </nav>
+          <p>Forkfall is a testnet alpha. Cards have no real value, and no Forkfall token exists.</p>
         </div>
-      </section>
-      <footer className="footer">Forkfall testnet alpha · no real logos, no real value · <Link to="/economy">Economy</Link></footer>
-    </>
+      </footer>
+    </div>
+  );
+}
+
+/** The day's Fork Run as the path it is: seven opponents, and the first fork with its two real power-ups. */
+function TodaysRun() {
+  const [day] = useState(utcDay);
+  const seed = dailyRunSeed(day);
+  const offer = forkOffer({ ...startRun(seed, 'agents'), wins: 1 }).map(boon);
+  return (
+    <section className="l-run">
+      <div className="wrap">
+        <h2>Today’s run</h2>
+        <p className="l-run-lead">Seven duels, each harder than the last. Pick a power-up after every win. One loss ends the run, and everyone gets the same one today.</p>
+        <RunPath seed={seed} />
+        <div className="l-run-foot">
+          <p>First fork today: <b className="left">{offer[0].name}</b> or <b className="right">{offer[1].name}</b>.</p>
+          <Link className="btn btn-lg btn-primary" to="/run">Start today’s run</Link>
+          <span>A new one opens in {timeLeft(msToNextDay())}.</span>
+        </div>
+      </div>
+    </section>
   );
 }

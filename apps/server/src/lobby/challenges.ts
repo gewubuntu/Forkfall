@@ -2,7 +2,7 @@ import { randomHex32, RACES, type Equipped, type Race, type Seat } from '@forkfa
 import type { Mode } from '@forkfall/sdk';
 import type { Address, Hex } from 'viem';
 import type { LiveBus } from '../live.ts';
-import { ApiError, same, type Challenge, type ChallengeView, type Match, type Seatholder } from './types.ts';
+import { ApiError, isAddressText, isBytes32, same, type Challenge, type ChallengeView, type Match, type Seatholder } from './types.ts';
 
 export const CHALLENGE_TTL_MS = 24 * 3600_000;
 export const MAX_OPEN_CHALLENGES = 5;
@@ -36,11 +36,11 @@ export class Challenges {
   /** Create a challenge link. Casual only: ranked between friends would invite win trading. */
   async create(address: Address, body: { race: Race; deck?: number[]; deckId?: Hex; seedCommit: Hex; to?: string; rematchOf?: Hex }, agent: boolean) {
     const h = this.host;
-    if (!/^0x[0-9a-fA-F]{64}$/.test(body.seedCommit ?? '')) throw new ApiError(400, 'seedCommit (bytes32) required');
+    if (!isBytes32(body.seedCommit)) throw new ApiError(400, 'seedCommit (bytes32) required');
     if (!RACES.includes(body.race)) throw new ApiError(400, 'unknown race');
     let to: Address | undefined;
     if (body.to !== undefined && body.to !== null && body.to !== '') {
-      if (!/^0x[0-9a-fA-F]{40}$/.test(body.to)) throw new ApiError(400, 'to must be an address');
+      if (!isAddressText(body.to)) throw new ApiError(400, 'to must be an address');
       to = body.to.toLowerCase() as Address;
       if (to === address.toLowerCase()) throw new ApiError(400, 'you can’t challenge yourself');
     }
@@ -100,7 +100,7 @@ export class Challenges {
     if (h.now() > c.expiresAt) throw new ApiError(410, 'this challenge has expired');
     if (same(c.from.address, address)) throw new ApiError(400, 'you can’t accept your own challenge');
     if (c.to && !same(c.to, address)) throw new ApiError(403, 'this challenge is for someone else');
-    if (!/^0x[0-9a-fA-F]{64}$/.test(body.seedCommit ?? '')) throw new ApiError(400, 'seedCommit (bytes32) required');
+    if (!isBytes32(body.seedCommit)) throw new ApiError(400, 'seedCommit (bytes32) required');
     if (!RACES.includes(body.race)) throw new ApiError(400, 'unknown race');
     const isAgent = await h.checkEligibility(address, 'casual', agent);
     const { deck, deckId } = await h.resolveDeck(address, 'casual', body.race, body.deck, body.deckId);

@@ -13,7 +13,9 @@ const dir = mkdtempSync(join(tmpdir(), 'forkfall-static-'));
 mkdirSync(join(dir, 'assets'));
 const js = `export const big = ${JSON.stringify('x'.repeat(5000))};`;
 writeFileSync(join(dir, 'index.html'), `<!doctype html><title>Forkfall</title>${' '.repeat(2000)}`);
-writeFileSync(join(dir, 'lesson.html'), `<!doctype html><title>Forkfall lesson</title>${' '.repeat(2000)}`);
+writeFileSync(join(dir, 'light.html'), `<!doctype html><title>Forkfall light</title>${' '.repeat(2000)}`);
+writeFileSync(join(dir, 'site.webmanifest'), '{}');
+writeFileSync(join(dir, 'favicon.svg'), '<svg/>');
 writeFileSync(join(dir, 'assets/index-abc123.js'), js);
 writeFileSync(join(dir, 'assets/42-def456.webp'), Buffer.alloc(3000, 1));
 writeFileSync(join(dir, 'assets/inter-latin.woff2'), Buffer.alloc(2000, 2));
@@ -70,15 +72,20 @@ describe('web app files (phones on 4G)', () => {
     expect((await get('/assets/inter-latin.woff2')).headers['content-type']).toBe('font/woff2');
   });
 
-  it('serves the lighter lesson page for a lesson link, and the full app everywhere else', async () => {
-    for (const path of ['/learn/basics', '/learn/agents/']) {
+  it('serves the lighter page where no wallet is needed, and the full app everywhere else', async () => {
+    for (const path of ['/', '/?ref=0xabc', '/learn/basics', '/learn/agents/', '/run', '/run/', '/run?race=agents', '/puzzle']) {
       const page = await get(path);
-      expect(page.body.toString(), path).toContain('<title>Forkfall lesson</title>');
+      expect(page.body.toString(), path).toContain('<title>Forkfall light</title>');
       expect(page.headers['cache-control']).toBe('no-cache');
     }
-    for (const path of ['/learn', '/learn/', '/learn/basics/extra', '/matches/learn']) {
+    for (const path of ['/learn', '/learn/', '/learn/basics/extra', '/matches/learn', '/run/x', '/runs', '/puzzle/x', '/index.html']) {
       expect((await get(path)).body.toString(), path).toContain('<title>Forkfall</title>');
     }
+  });
+
+  it('serves the install manifest and icons with types a browser accepts', async () => {
+    expect((await get('/site.webmanifest')).headers['content-type']).toBe('application/manifest+json');
+    expect((await get('/favicon.svg')).headers['content-type']).toBe('image/svg+xml');
   });
 
   it('answers a missing build file with 404 instead of the app page', async () => {

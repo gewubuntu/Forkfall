@@ -52,11 +52,11 @@ test('a lesson link loads without the wallet code, and leaving the lesson opens 
   await page.goto('/learn/basics');
   await expect(page.getByRole('region', { name: 'Coach' })).toBeVisible();
   await page.waitForLoadState('networkidle');
-  // The lighter page (lesson.html): no wallet stack and not the full app's entry. Without it the score drops ~15 points.
+  // The lighter page (light.html): no wallet stack and not the full app's entry. Without it the score drops ~15 points.
   expect(scripts.filter((u) => /\/assets\/(main|AuthProvider|public|secp256k1|createTransport)-/.test(u))).toEqual([]);
-  expect(scripts.some((u) => /\/assets\/lesson-/.test(u))).toBe(true);
+  expect(scripts.some((u) => /\/assets\/light-/.test(u))).toBe(true);
   // ...and nothing beyond what the page declares, whatever the bundler names its chunks.
-  const declared = new Set((await (await page.request.get('/learn/basics')).text()).match(/\/assets\/[^"]+\.js/g));
+  const declared = new Set((await (await page.request.get('/learn/basics')).text()).match(/assets\/[^"]+\.js/g)?.map((f) => `/${f}`));
   expect(scripts.filter((u) => !declared.has(u))).toEqual([]);
 
   await page.getByRole('link', { name: 'All lessons' }).click();
@@ -67,12 +67,12 @@ test('a lesson link loads without the wallet code, and leaving the lesson opens 
   expect(errors).toEqual([]);
 });
 
-test('the lesson page file opened by hand goes to the lesson list once, instead of reloading forever', async ({ page }) => {
+test('the light page file opened by hand goes to the landing page once, instead of reloading forever', async ({ page }) => {
   let loads = 0;
   page.on('load', () => loads++);
-  await page.goto('/lesson.html');
-  await expect(page).toHaveURL(/\/learn$/);
-  await expect(page.locator(`a[href="/learn/basics"]`).first()).toBeVisible();
+  await page.goto('/light.html');
+  await expect(page).toHaveURL(/:\d+\/$/);
+  await expect(page.getByRole('link', { name: 'Learn in 3 minutes' })).toBeVisible();
   await page.waitForTimeout(1500);
   expect(loads).toBeLessThanOrEqual(2);
 });
@@ -140,4 +140,42 @@ test('a concede lands even when the page lags behind the bot', async ({ page }) 
   await page.getByRole('button', { name: 'Concede', exact: true }).first().click();
   await page.getByRole('dialog').getByRole('button', { name: 'Concede', exact: true }).click();
   await expect(page.getByText('Conceded')).toBeVisible();
+
+  // Play again: a refusal says why and stays here; then another match starts, set up like this one.
+  const old = page.url();
+  await page.route(/\/practice$/, (r) => r.fulfill({ status: 429, json: { error: 'slow down' } }), { times: 1 });
+  await page.getByRole('button', { name: 'Play again' }).click();
+  await expect(page.locator('.result-actions [role=alert]')).toBeVisible();
+  expect(page.url()).toBe(old);
+  await page.getByRole('button', { name: 'Play again' }).click();
+  await page.waitForURL((u) => /\/match\/0x[0-9a-f]{64}/.test(u.href) && u.href !== old);
+  await expect(page.getByRole('button', { name: 'Concede', exact: true }).first()).toBeVisible();
+});
+
+test('a match both have signed keeps its settle button when the referee tried and failed', async ({ page }) => {
+  const wallet = privateKeyToAccount(generatePrivateKey());
+  await installTestWallet(page, wallet, HUB_CHAIN);
+  // As a referee with contracts would answer. No chain is there to read from, and the row doesn't need one.
+  await page.route((url) => url.hostname !== '127.0.0.1', (r) => r.abort());
+  await page.route('**/v1/config', async (r) => {
+    const config = await (await r.fetch()).json() as object;
+    await r.fulfill({ json: { ...config, onchain: true, contracts: { MatchSettlement: `0x${'1'.repeat(40)}` } } });
+  });
+  const match = (n: number, over: object) => ({
+    matchId: `0x${String(n).repeat(64)}`, mode: 'casual', phase: 'ended', turn: 9, season: 0, createdAt: Date.now() - n * 1e6, endedAt: Date.now() - n * 1e6, endReason: 'treasury', practice: false,
+    players: [{ address: wallet.address, race: 'agents', agent: false, deckId: '0x' }, { address: `0x${'2'.repeat(40)}`, race: 'degens', agent: false, deckId: '0x' }],
+    winner: wallet.address, referee: { state: 'failed', error: 'no gas', willRetry: false }, ...over,
+  });
+  await page.route('**/v1/matches?*', (r) => r.fulfill({ json: { matches: [
+    match(1, { resultSigned: [true, true], settlement: 'ready' }),
+    match(2, { resultSigned: [true, false], settlement: 'referee' }),
+    match(3, { resultSigned: [true, true], settlement: 'ready', mode: 'league' }), // refunded: the contract takes no result any more
+  ] } }));
+  await page.goto('/play');
+  await signIn(page);
+  await page.goto('/matches');
+  const rows = page.locator('.match-row');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.first().getByRole('button', { name: 'Settle on-chain' })).toBeVisible();
+  for (const n of [1, 2]) await expect(rows.nth(n).getByText('Referee couldn’t settle')).toBeVisible();
 });
