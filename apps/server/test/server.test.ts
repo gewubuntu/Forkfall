@@ -272,8 +272,9 @@ describe('match history, replay and archive', () => {
 describe('referee auto-settlement', () => {
   const calls: { matchId: Hex; winnerSig: Hex }[] = [];
   const onchain = new Set<Hex>();
-  const tries: Hex[] = [];
-  let refused: Address | null = null;
+  const looked: Address[] = [];
+  const smart = new Set<Address>();
+  let rpcDown = false;
   let failNext = 0;
   let t = 5_000_000;
   const settler = {
@@ -285,7 +286,7 @@ describe('referee auto-settlement', () => {
       return ('0x' + 'ab'.repeat(32)) as Hex;
     },
     settle: async (r: { matchId: Hex }) => { onchain.add(r.matchId); return ('0x' + 'cd'.repeat(32)) as Hex; },
-    refuses: async (r: { matchId: Hex }) => { tries.push(r.matchId); return refused; },
+    hasCode: async (a: Address) => { if (rpcDown) throw new Error('down'); looked.push(a); return smart.has(a); },
   };
   const lob = new Lobby({ chain: new Chain(null), house: privateKeyToAccount(generatePrivateKey()), now: () => t, settler, resultGraceSeconds: 600 });
   const api = createApi(lob, { ratePerSec: 10_000 });
@@ -365,25 +366,28 @@ describe('referee auto-settlement', () => {
     expect(await post(`0x${r}${s}`)).toEqual([401, undefined]);
   });
 
-  it('still records a loss when the contract refuses the loser’s signature, whatever they sign later', async () => {
+  it('leaves a match both signed to its players, unless the loser’s wallet can change its mind', async () => {
     const { a, b, matchId } = await concededMatch(['a', 'b']);
     const m = lob.get(matchId);
-    tries.length = 0;
+    looked.length = 0;
+    smart.add(b.address); // the winner's own wallet doesn't matter
     await lob.settleDue();
-    expect(tries).toEqual([]); // the players' to settle, at first
-    // Tried after 1, 2 and 4 grace periods, not at every step in between.
+    expect(looked).not.toContain(a.address);
+    // Looked at after 10, 20 and 40 minutes, not at every step in between.
     for (let i = 0; i < 9; i++) { t += 300_000; await lob.settleDue(); await lob.settleDue(); }
-    expect(tries.filter((x) => x === matchId)).toHaveLength(3);
+    expect(looked.filter((x) => x === a.address)).toHaveLength(3);
     expect(m.referee).toBeUndefined();
-    refused = b.address; // the winner's own signature: nothing the referee can do
-    t += 5 * 600_000;
+    // The loser's wallet gets code. A failed look is repeated a minute later, not after another doubling.
+    smart.add(a.address);
+    rpcDown = true;
+    t += 40 * 60_000;
     await lob.settleDue();
-    expect(m.referee).toBeUndefined();
-    refused = a.address;
+    rpcDown = false;
     failNext = 1;
-    t += 16 * 600_000;
+    t += 60_000;
     expect((await lob.settleDue()).failed.map((f) => f.matchId)).toEqual([matchId]);
-    refused = null;
+    // Neither dropping the code nor signing again undoes it.
+    smart.clear();
     await a.signResult(matchId);
     t += 60_001;
     expect((await lob.settleDue()).settled).toEqual([matchId]);
@@ -455,6 +459,7 @@ describe('Agent League queue', () => {
   let failStart = false;
   let weekPublished = false;
   const settledWins: Hex[] = [];
+  const settledDraws: Hex[] = [];
   const cancelled: Hex[] = [];
   const league = {
     entryFee: async () => 500_000n,
@@ -469,7 +474,11 @@ describe('Agent League queue', () => {
   const settler = {
     isSettled: async () => false,
     // A win is settled with the winner's signature, also when the loser signed: a loss never depends on the loser.
-    settle: async (): Promise<Hex> => { throw new Error('only draws need both signatures'); },
+    settle: async (r: { matchId: Hex; winner: Address }) => {
+      if (r.winner !== ZERO_ADDRESS) throw new Error('only draws need both signatures');
+      settledDraws.push(r.matchId);
+      return ('0x' + 'cd'.repeat(32)) as Hex;
+    },
     settleByReferee: async (r: { matchId: Hex }) => {
       if (weekPublished) {
         // As the chain reports it: AgentLeague's revert bubbles up through MatchSettlement.
@@ -480,7 +489,7 @@ describe('Agent League queue', () => {
       settledWins.push(r.matchId);
       return ('0x' + 'cd'.repeat(32)) as Hex;
     },
-    refuses: async () => null,
+    hasCode: async () => false,
   };
   const lob = new Lobby({ chain: new Chain(null), house: privateKeyToAccount(generatePrivateKey()), league, settler, leagueRecheckMs: 0 });
   const api = createApi(lob, { ratePerSec: 10_000 });
@@ -559,6 +568,23 @@ describe('Agent League queue', () => {
     expect((await lob.settleDue()).failed).toEqual([]); // no retry
   });
 
+  it('settles a draw with both signatures', async () => {
+    const x = await agent(opA);
+    const y = await agent(opB);
+    await x.queue({ mode: 'league', race: 'agents' });
+    const q = await y.queue({ mode: 'league', race: 'prophets' });
+    await x.reveal(q.matchId!); await y.reveal(q.matchId!);
+    const m = lob.get(q.matchId!);
+    await vi.waitFor(() => expect(m.phase).toBe('active'));
+    await x.move(q.matchId!, await x.state(q.matchId!), { type: 'concede' });
+    m.result = { ...m.result!, winner: ZERO_ADDRESS }; // as if both Treasuries had run dry
+    await x.signResult(q.matchId!);
+    expect((await lob.settleDue()).settled).toEqual([]);
+    await y.signResult(q.matchId!);
+    expect((await lob.settleDue()).settled).toEqual([q.matchId]);
+    expect(settledDraws).toEqual([q.matchId]);
+  });
+
   it('cancels the match if charging the entry fees fails', async () => {
     const x = await agent(opA);
     const y = await agent(opB);
@@ -595,7 +621,7 @@ describe('Agent League: stuck matches', () => {
     isSettled: async () => false,
     settleByReferee: async (): Promise<Hex> => { throw new Error('boom'); },
     settle: async (): Promise<Hex> => { throw new Error('boom'); },
-    refuses: async () => null,
+    hasCode: async () => false,
   };
   const lob = new Lobby({ chain: new Chain(null), house: privateKeyToAccount(generatePrivateKey()), league, settler, leagueRecheckMs: 0, now: () => t });
   const api = createApi(lob, { ratePerSec: 10_000 });
