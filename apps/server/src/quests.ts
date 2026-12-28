@@ -6,7 +6,7 @@ import {
 import type { PassStatus, QuestStatus } from '@forkfall/sdk';
 import { join } from 'node:path';
 import { keccak256, toHex, type Address, type Hex } from 'viem';
-import type { QuestRewarder } from './chain.ts';
+import { publicError, type QuestRewarder } from './chain.ts';
 import type { Match } from './lobby.ts';
 import { readJsonOrSetAside, writeFileAtomic } from './state.ts';
 
@@ -373,7 +373,7 @@ export class Quests {
           p.tx = await r.reward(p.address as Address, p.claimId, p.scrap, p.packKind, p.packs);
           p.state = 'paid'; p.error = undefined; paid.push(p);
         } catch (e) {
-          const msg = (e as Error).message;
+          const msg = publicError(e);
           if (/AlreadyClaimed/.test(msg)) { p.state = 'paid'; p.error = undefined; paid.push(p); }
           else {
             p.attempts++; p.error = msg;

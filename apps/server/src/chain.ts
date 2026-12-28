@@ -9,6 +9,9 @@ import {
   parseAbiItem, type Address, type Hex, type LocalAccount, type PublicClient,
 } from 'viem';
 
+/** How long pages are shown the same season before it is read again. */
+const SEASON_KEEP_MS = 60_000;
+
 const TESTNETS = new Set([31337, 84532, 46630, 11155111]);
 
 export const BASE_SEPOLIA = 84532;
@@ -47,6 +50,7 @@ export interface Preflight { ok: boolean; errors: string[]; warnings: string[]; 
 export class Chain {
   readonly client?: PublicClient;
   readonly rpcUrl?: string;
+  private lastSeason?: { season: number; at: number };
   /**
    * @param book address book from contracts/deployments/<chainId>.json (null = not deployed / off-chain)
    * @param rpcUrl enables on-chain checks; ignored without a book
@@ -129,9 +133,22 @@ export class Chain {
     if (!this.client || !this.book?.SeasonPass) return false;
     return this.client.readContract({ address: this.book.SeasonPass as Address, abi: seasonPassAbi, functionName: 'hasPass', args: [season, a] });
   }
+  /** The current season, read from the chain: a rated result only settles with the exact one. */
   async season(): Promise<number> {
     if (!this.client) return 1;
-    return Number(await this.client.readContract({ address: this.book!.MatchSettlement, abi: matchSettlementAbi, functionName: 'currentSeason' }));
+    const season = Number(await this.client.readContract({ address: this.book!.MatchSettlement, abi: matchSettlementAbi, functionName: 'currentSeason' }));
+    this.lastSeason = { season, at: Date.now() };
+    return season;
+  }
+  /** The season for pages: about a minute old at most while the RPC answers, and the last known one while it doesn't. */
+  async recentSeason(): Promise<number> {
+    const last = this.lastSeason;
+    if (!this.client || !last) return this.season();
+    if (Date.now() - last.at > SEASON_KEEP_MS) {
+      last.at = Date.now(); // a failed read waits its turn too, so a down RPC isn't hammered
+      this.season().catch((e) => console.error(`could not read the season; still showing ${last.season}: ${publicError(e)}`));
+    }
+    return last.season;
   }
   /** The player's ranked rating this season, or null off-chain (the contract reports START_RATING before any game). */
   async rating(season: number, player: Address): Promise<number | null> {
@@ -240,13 +257,13 @@ export function metricsChain(chain: Chain): import('./metrics.ts').MetricsChain 
     head: async () => Number(await client.getBlockNumber()),
     async events(from, to) {
       const range = { fromBlock: BigInt(from), toBlock: BigInt(to) };
-      const [packs, crafts] = await Promise.all([
-        client.getLogs({ address: book.PackSale as Address, event: packOpened, ...range }),
-        client.getLogs({ address: book.Crafting as Address, event: crafted, ...range }),
-      ]);
+      // One read for both: this runs all day, and log reads are among the most expensive calls on an RPC plan.
+      const logs = await client.getLogs({ address: [book.PackSale as Address, book.Crafting as Address], events: [packOpened, crafted], ...range });
       const out: import('./metrics.ts').ChainEvent[] = [];
-      for (const l of packs) out.push({ kind: 'pack', owner: l.args.owner!, at: await stamp(l.blockNumber!) });
-      for (const l of crafts) out.push({ kind: 'craft', owner: l.args.player!, at: await stamp(l.blockNumber!) });
+      for (const l of logs) {
+        const at = await stamp(l.blockNumber!);
+        out.push(l.eventName === 'PackOpened' ? { kind: 'pack', owner: l.args.owner!, at } : { kind: 'craft', owner: l.args.player!, at });
+      }
       return out;
     },
   };
@@ -365,10 +382,20 @@ export function revertReason(e: unknown): string {
   if (e instanceof BaseError) {
     const rev = e.walk((x) => x instanceof ContractFunctionRevertedError) as ContractFunctionRevertedError | null;
     if (rev?.data?.errorName) return `${rev.data.errorName}(${(rev.data.args ?? []).join(', ')})`;
-    return e.shortMessage;
   }
-  return (e as Error).message;
+  return publicError(e);
 }
+
+/**
+ * What anyone may read of an error. viem's full messages quote the request, with the RPC URL and the provider's API key
+ * in it, so they never go into a response, a match snapshot or a saved file.
+ */
+export function publicError(e: unknown): string {
+  const text = e instanceof BaseError ? e.shortMessage : e instanceof Error ? e.message : String(e);
+  return text.replace(/\b(?:https?|wss?):\/\/[^\s"')]+/g, '(RPC)');
+}
+/** The error came from talking to the chain, not from the request. */
+export const isChainError = (e: unknown): boolean => e instanceof BaseError;
 
 /** Referee attestations in HumanRegistry (needs ATTESTOR_ROLE and testnet ETH on the referee key). */
 export interface HumanAttestor {

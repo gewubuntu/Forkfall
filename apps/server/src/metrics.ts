@@ -190,6 +190,8 @@ export class Metrics {
         const from = (this.data.cursor ?? chain.startBlock! - 1) + 1;
         if (from > safe) break;
         const to = Math.min(safe, from + chunk - 1);
+        // A plan with a small range pays per read, not per block: wait until a whole range is there.
+        if (want >= 1 && to - from + 1 < chunk) break;
         const events = await chain.events(from, to);
         this.applyEvents(events);
         this.data.cursor = to; // counted and advanced together, saved together

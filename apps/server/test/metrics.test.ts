@@ -180,6 +180,21 @@ describe('chain logs', () => {
     expect(m.report(1).humans.daily[0].packs).toBe(1);
   });
 
+  it('waits for a whole range before paying for a read when the plan has a small one', async () => {
+    let head = 400;
+    const { chain: inner, asked } = fakeChain([], 400);
+    const m = new Metrics({ now: () => NOON, chain: { ...inner, head: async () => head }, since: TODAY - 30, logBlocks: 10 });
+    await m.poll(); await m.poll();
+    expect(asked.at(-1)).toEqual([380, 389]); // 395 is the last safe block
+    head = 403;
+    asked.length = 0;
+    await m.poll();
+    expect(asked).toEqual([]);
+    head = 404;
+    await m.poll();
+    expect(asked).toEqual([[390, 399]]);
+  });
+
   it('ignores a METRICS_LOG_BLOCKS below 1 instead of reading one block at a time', async () => {
     for (const logBlocks of [-10, 0, 0.5, NaN]) {
       const { chain, asked } = fakeChain([], 20_000);
@@ -252,16 +267,17 @@ describe('GET /v1/metrics', () => {
 
 describe('metricsChain (the viem adapter)', () => {
   it('turns PackOpened and Crafted logs into dated events, one block read per block', async () => {
-    const calls: { address: string; fromBlock: bigint; toBlock: bigint }[] = [];
+    const calls: { address: string[]; fromBlock: bigint; toBlock: bigint }[] = [];
     let blockReads = 0;
     const client = {
       getBlockNumber: async () => 500n,
       getBlock: async ({ blockNumber }: { blockNumber: bigint }) => { blockReads++; return { timestamp: BigInt(1_000 + Number(blockNumber)) }; },
-      getLogs: async (q: { address: string; fromBlock: bigint; toBlock: bigint }) => {
+      getLogs: async (q: { address: string[]; fromBlock: bigint; toBlock: bigint }) => {
         calls.push(q);
-        return q.address === '0xpack'
-          ? [{ blockNumber: 7n, args: { owner: '0xa' } }, { blockNumber: 7n, args: { owner: '0xb' } }]
-          : [{ blockNumber: 7n, args: { player: '0xa' } }];
+        return [
+          { blockNumber: 7n, eventName: 'PackOpened', args: { owner: '0xa' } }, { blockNumber: 7n, eventName: 'PackOpened', args: { owner: '0xb' } },
+          { blockNumber: 7n, eventName: 'Crafted', args: { player: '0xa' } },
+        ];
       },
     };
     const chain = Object.assign(new Chain(null), { client, book: { chainId: 31337, PackSale: '0xpack', Crafting: '0xcraft', deployedAtBlock: 42 } });
@@ -274,7 +290,7 @@ describe('metricsChain (the viem adapter)', () => {
       { kind: 'pack', owner: '0xa', at: 1_007_000 }, { kind: 'pack', owner: '0xb', at: 1_007_000 }, { kind: 'craft', owner: '0xa', at: 1_007_000 },
     ]);
     expect(blockReads).toBe(1);
-    expect(calls.map((c) => c.address).sort()).toEqual(['0xcraft', '0xpack']);
+    expect(calls.map((c) => c.address)).toEqual([['0xpack', '0xcraft']]);
     expect(metricsChain(new Chain(null))).toBeNull(); // off-chain
   });
 });
@@ -356,7 +372,7 @@ describe('finecomb fixes', () => {
       const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
       const r = await fetch(`${url}/v1/metrics?format=csv`, { signal: AbortSignal.timeout(2000) });
       expect(r.status).toBe(500);
-      expect(await r.json()).toEqual({ error: 'boom' });
+      expect(await r.json()).toEqual({ error: 'Something went wrong on the game server.' });
     } finally { server.close(); }
   });
 

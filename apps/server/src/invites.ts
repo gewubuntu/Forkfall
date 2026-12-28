@@ -2,7 +2,7 @@ import { matchCounts, passSeason, questDay, REFERRAL_CAP, REFERRAL_DAYS, REFERRA
 import type { ChallengeGiftView, InvitesStatus, ReferralView } from '@forkfall/sdk';
 import { join } from 'node:path';
 import { keccak256, toHex, type Address, type Hex } from 'viem';
-import type { GiftDeliverer } from './chain.ts';
+import { publicError, type GiftDeliverer } from './chain.ts';
 import type { FinishedMatch, Quests } from './quests.ts';
 import { readJsonOrSetAside, writeFileAtomic } from './state.ts';
 
@@ -279,7 +279,7 @@ export class Invites {
           g.tx = await this.opts.gifts.deliver(g.giftId, g.to as Address);
           g.state = 'delivered'; g.error = undefined; out.delivered.push(g);
         } catch (e) {
-          const msg = (e as Error).message;
+          const msg = publicError(e);
           if (/NotHeld/.test(msg)) { await this.confirm(g); if (g.state === 'due') g.state = 'failed'; }
           else {
             g.attempts++; g.error = msg; g.nextAt = now + Math.min(RETRY_MAX_MS, 30_000 * 2 ** g.attempts);

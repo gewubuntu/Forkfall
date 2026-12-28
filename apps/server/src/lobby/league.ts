@@ -1,4 +1,5 @@
 import type { Address, Hex } from 'viem';
+import { publicError } from '../chain.ts';
 import { ApiError, type LobbyOptions, type Match } from './types.ts';
 
 /** League charges: how often "not started" must be read, LEAGUE_RECHECK_MS apart, before giving up. */
@@ -62,11 +63,11 @@ export class LeagueCharges {
         if (notStarted >= LEAGUE_CHARGE_CHECKS) {
           // Gave up, but a transaction still pending could land later: watch for it and refund if it does.
           const at = h.now() + this.recheckMs;
-          m.league = { state: 'failed', error: (e as Error).message, retryAt: at, watchUntil: h.now() + LEAGUE_WATCH_MS };
+          m.league = { state: 'failed', error: publicError(e), retryAt: at, watchUntil: h.now() + LEAGUE_WATCH_MS };
           m.phase = 'cancelled'; h.changed(m);
           return;
         }
-        m.league = { state: 'charging', error: (e as Error).message, notStarted, retryAt: h.now() + this.recheckMs };
+        m.league = { state: 'charging', error: publicError(e), notStarted, retryAt: h.now() + this.recheckMs };
         h.save(m);
       },
     ).finally(() => this.inFlight.delete(m.id));

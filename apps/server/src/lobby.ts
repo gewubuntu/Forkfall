@@ -16,7 +16,7 @@ import {
   type ArchivedMatch, type ArchiveSummary, type BotKind, type Challenge, type LobbyOptions, type Match, type SavedLobby,
   type SavedMatch, type Seatholder,
 } from './lobby/types.ts';
-import type { RefereeSettler } from './chain.ts';
+import { publicError, type RefereeSettler } from './chain.ts';
 import type { LiveBus } from './live.ts';
 
 // The lobby's parts live in ./lobby/; everything is re-exported here, so importers keep using './lobby.ts'.
@@ -549,7 +549,7 @@ export class Lobby {
       if (!('winnerSig' in s) && m.mode !== 'league') continue;
       // Never submit a result whose archive doesn't load and replay to it (an unloaded match isn't verified yet).
       try { this.full(m); } catch (e) {
-        const error = (e as Error).message;
+        const error = publicError(e);
         m.referee = { state: 'failed', attempts: maxAttempts, error };
         out.failed.push({ matchId: m.id, error });
         continue;
@@ -567,7 +567,7 @@ export class Lobby {
         }
         out.settled.push(m.id);
       } catch (e) {
-        const error = (e as Error).message;
+        const error = publicError(e);
         const attempts = m.referee.attempts;
         if (m.mode === 'league' && /ResultsClosed/.test(error)) {
           // Its week's payouts are already published: the result can never land, so refund both entry fees.
@@ -657,7 +657,7 @@ export class Lobby {
     const r = m.referee;
     return {
       refereeAt: this.refereeOpensAt(m),
-      ...(r ? { referee: { state: r.state, tx: r.tx, error: r.error, willRetry: r.state === 'failed' && r.retryAt !== undefined } } : {}),
+      ...(r ? { referee: { state: r.state, tx: r.tx, error: r.error && publicError(r.error), willRetry: r.state === 'failed' && r.retryAt !== undefined } } : {}),
     };
   }
 
@@ -694,7 +694,7 @@ export class Lobby {
   }
 
   async leaderboard(season?: number) {
-    const s = season ?? (await this.opts.chain.season());
+    const s = season ?? (await this.opts.chain.recentSeason());
     const rows = new Map<string, { address: Address; agent: boolean; wins: number; losses: number; draws: number }>();
     for (const m of this.matches.values()) {
       if (m.phase !== 'ended' || !m.result || m.mode === 'casual' || m.season !== s) continue;
