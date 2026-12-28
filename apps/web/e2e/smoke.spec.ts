@@ -52,11 +52,11 @@ test('a lesson link loads without the wallet code, and leaving the lesson opens 
   await page.goto('/learn/basics');
   await expect(page.getByRole('region', { name: 'Coach' })).toBeVisible();
   await page.waitForLoadState('networkidle');
-  // The lighter page (lesson.html): no wallet stack and not the full app's entry. Without it the score drops ~15 points.
+  // The lighter page (light.html): no wallet stack and not the full app's entry. Without it the score drops ~15 points.
   expect(scripts.filter((u) => /\/assets\/(main|AuthProvider|public|secp256k1|createTransport)-/.test(u))).toEqual([]);
-  expect(scripts.some((u) => /\/assets\/lesson-/.test(u))).toBe(true);
+  expect(scripts.some((u) => /\/assets\/light-/.test(u))).toBe(true);
   // ...and nothing beyond what the page declares, whatever the bundler names its chunks.
-  const declared = new Set((await (await page.request.get('/learn/basics')).text()).match(/\/assets\/[^"]+\.js/g));
+  const declared = new Set((await (await page.request.get('/learn/basics')).text()).match(/assets\/[^"]+\.js/g)?.map((f) => `/${f}`));
   expect(scripts.filter((u) => !declared.has(u))).toEqual([]);
 
   await page.getByRole('link', { name: 'All lessons' }).click();
@@ -67,12 +67,12 @@ test('a lesson link loads without the wallet code, and leaving the lesson opens 
   expect(errors).toEqual([]);
 });
 
-test('the lesson page file opened by hand goes to the lesson list once, instead of reloading forever', async ({ page }) => {
+test('the light page file opened by hand goes to the landing page once, instead of reloading forever', async ({ page }) => {
   let loads = 0;
   page.on('load', () => loads++);
-  await page.goto('/lesson.html');
-  await expect(page).toHaveURL(/\/learn$/);
-  await expect(page.locator(`a[href="/learn/basics"]`).first()).toBeVisible();
+  await page.goto('/light.html');
+  await expect(page).toHaveURL(/:\d+\/$/);
+  await expect(page.getByRole('link', { name: 'Learn in 3 minutes' })).toBeVisible();
   await page.waitForTimeout(1500);
   expect(loads).toBeLessThanOrEqual(2);
 });

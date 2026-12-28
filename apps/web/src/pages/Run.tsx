@@ -1,5 +1,5 @@
 import {
-  applyAction, BEATS, boon, chooseFork, createDuel, dailyRunSeed, duelTreasury, eventsFor, finishDuel, forkOffer, legalActions, randomHex32,
+  applyAction, boon, chooseFork, createDuel, dailyRunSeed, duelTreasury, eventsFor, finishDuel, forkOffer, legalActions, randomHex32,
   RACES, resumeDuel, RUN_BOT, RUN_DUELS, RUN_YOU, runBotMove, runOpponent, runShareText, startRun, viewFor,
   type Action, type ApplyResult, type Race, type RunState, type Seat,
 } from '@forkfall/engine';
@@ -7,12 +7,14 @@ import type { MatchSnapshot } from '@forkfall/sdk';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { MuteButton } from '../components/MuteButton.tsx';
+import { RunPath } from '../components/RunPath.tsx';
+import { ShareButton } from '../components/ShareButton.tsx';
 import { Arena } from '../game/Arena.tsx';
 import { Log, Preview } from '../game/Board.tsx';
 import { FxLayer } from '../game/FxLayer.tsx';
 import { RACE_COLOR, RACE_INFO, raceName } from '../game/meta.ts';
 import { useBoardPlay } from '../game/useBoardPlay.ts';
-import { spriteSvg } from '../lib/art.ts';
+import { sprite } from '../lib/art.ts';
 import { timeLeft } from '../lib/format.ts';
 import { useParticles } from '../lib/particles.ts';
 import { clearRun, loadRun, loadStats, msToNextDay, recordResult, saveRun, utcDay, type SavedRun } from '../lib/runStore.ts';
@@ -25,6 +27,9 @@ const BOT_STEP_MS = 700;
 const OUTRO_MS = 1500;
 const RACE_KEY = 'ff.run.race';
 const savedRace = (): Race => { try { const r = localStorage.getItem(RACE_KEY) as Race; return RACES.includes(r) ? r : 'degens'; } catch { return 'degens'; } };
+
+/** The landing page's characters link here with the race they stand for. */
+const askedRace = (): Race | undefined => { const r = new URLSearchParams(location.search).get('race') as Race; return RACES.includes(r) ? r : undefined; };
 
 /** /run: Fork Run, entirely in the browser (no wallet, server or chain). See packages/engine/src/run.ts for the rules. */
 export function Run() {
@@ -60,7 +65,7 @@ export function Run() {
 function Lobby({ open, onStart, onContinue, onGiveUp }: {
   open: SavedRun | null; onStart: (race: Race, day: string | null) => void; onContinue: () => void; onGiveUp: () => void;
 }) {
-  const [race, setRace] = useState<Race>(open?.run.race ?? savedRace);
+  const [race, setRace] = useState<Race>(() => open?.run.race ?? askedRace() ?? savedRace());
   const [asking, setAsking] = useState(false);
   const stats = loadStats();
   // A lobby left open overnight turns to the new day's run.
@@ -71,7 +76,7 @@ function Lobby({ open, onStart, onContinue, onGiveUp }: {
   return (
     <div className="page run-lobby" style={{ ['--rc' as string]: RACE_COLOR[race] }}>
       <header className="run-head">
-        <img src={spriteSvg(RACE_INFO[race].sprite)} alt="" />
+        <img {...sprite(RACE_INFO[race].sprite)} alt="" />
         <p className="run-kicker">Solo · no wallet needed</p>
         <h1>Fork Run</h1>
         <p className="lead">Win a duel, pick a power-up at the fork, face someone tougher. One loss ends the run. Can you beat all {RUN_DUELS}?</p>
@@ -94,8 +99,8 @@ function Lobby({ open, onStart, onContinue, onGiveUp }: {
           <div className="race-pick" role="radiogroup" aria-label="Your race">
             {RACES.map((r) => (
               <button key={r} role="radio" aria-checked={race === r} className={`race-opt ${race === r ? 'on' : ''}`} style={{ ['--rc' as string]: RACE_COLOR[r] }} onClick={() => setRace(r)}>
-                <img src={spriteSvg(RACE_INFO[r].sprite)} alt="" />
-                <span className="ro-text"><b>{raceName(r)}</b><small>{RACE_INFO[r].style}</small><small className="beats">Beats {raceName(BEATS[r])}</small></span>
+                <img {...sprite(RACE_INFO[r].sprite)} alt="" />
+                <span className="ro-text"><b>{raceName(r)}</b><small>{RACE_INFO[r].style}</small></span>
               </button>
             ))}
           </div>
@@ -103,7 +108,7 @@ function Lobby({ open, onStart, onContinue, onGiveUp }: {
             {done ? (
               <div className="panel run-done">
                 <div><b>Today’s Daily Run: {done.wins} of {RUN_DUELS}{done.cleared ? ' 🏆' : ''}</b><span className="muted">A new one opens in {timeLeft(msToNextDay())}.</span></div>
-                <ShareButton text={runShareText({ seed: '', boons: [], ...done, phase: done.cleared ? 'cleared' : 'lost' }, `Daily Run ${today}`)} />
+                <ShareButton path="/run" text={runShareText({ seed: '', boons: [], ...done, phase: done.cleared ? 'cleared' : 'lost' }, `Daily Run ${today}`)} />
               </div>
             ) : (
               <button className="btn btn-primary btn-lg" onClick={() => onStart(race, utcDay())}>Play today’s run</button>
@@ -111,6 +116,7 @@ function Lobby({ open, onStart, onContinue, onGiveUp }: {
             <button className={`btn btn-lg ${done ? 'btn-primary' : ''}`} onClick={() => onStart(race, null)}>Free run</button>
           </div>
           <p className="muted small">The Daily Run has the same opponents and forks for everyone, and one try a day. Free runs are random and unlimited.</p>
+          {!done && <section className="run-today" aria-label="Today’s opponents"><h2>Waiting for you today</h2><RunPath seed={dailyRunSeed(today)} /></section>}
         </>
       )}
 
@@ -244,7 +250,7 @@ function Fork({ run, onChoose }: { run: RunState; onChoose: (side: 0 | 1) => voi
           const b = boon(id);
           return (
             <button key={id} className={`fork-option ${i === 0 ? 'left' : 'right'} ${picked === i ? 'on' : ''}`} disabled={picked !== null} onClick={() => setPicked(i as 0 | 1)}>
-              <img src={spriteSvg(b.sprite)} alt="" />
+              <img {...sprite(b.sprite)} alt="" />
               <b>{b.name}</b>
               <span>{b.text}</span>
             </button>
@@ -252,7 +258,7 @@ function Fork({ run, onChoose }: { run: RunState; onChoose: (side: 0 | 1) => voi
         })}
       </div>
       <p className="fork-next" style={{ ['--rc' as string]: RACE_COLOR[next.race] }}>
-        <img src={spriteSvg(RACE_INFO[next.race].sprite)} alt="" />
+        <img {...sprite(RACE_INFO[next.race].sprite)} alt="" />
         <span>Next: <b>{next.name}</b>, {raceName(next.race)}, {duelTreasury(run)[1]} Treasury{next.boons.length ? `, with ${next.boons.map((id) => boon(id).name).join(', ')}` : ''}</span>
       </p>
       {run.boons.length > 0 && <p className="muted small">You have: {run.boons.map((id) => boon(id).name).join(', ')}</p>}
@@ -275,28 +281,16 @@ function RunOver({ saved, onAgain, onLobby }: { saved: SavedRun; onAgain: () => 
   return (
     <div className="run-fork run-over">
       <canvas ref={ref} className="particles" aria-hidden />
-      <img className="run-hero" src={spriteSvg(RACE_INFO[cleared ? run.race : foe.race].sprite)} alt="" />
+      <img className="run-hero" {...sprite(RACE_INFO[cleared ? run.race : foe.race].sprite)} alt="" />
       <h1>{cleared ? 'You beat the Hard Fork!' : `${run.wins} of ${RUN_DUELS} won`}</h1>
       <p className="lead">{cleared ? `All ${RUN_DUELS} duels, one Treasury to protect. That’s the whole ladder.` : `${foe.name} stopped you in duel ${run.wins + 1}.`}</p>
       <Ladder run={run} />
       {run.boons.length > 0 && <p className="muted small">Your build: {run.boons.map((id) => boon(id).name).join(', ')}</p>}
       <div className="run-actions">
         <button className="btn btn-primary btn-lg" onClick={onAgain}>Run it back</button>
-        <ShareButton text={runShareText(run, day ? `Daily Run ${day}` : 'Fork Run')} />
+        <ShareButton path="/run" text={runShareText(run, day ? `Daily Run ${day}` : 'Fork Run')} />
       </div>
       <p className="small"><button className="link" onClick={onLobby}>Change race</button> · <Link to="/play">Play real opponents</Link></p>
     </div>
   );
-}
-
-function ShareButton({ text }: { text: string }) {
-  const [state, setState] = useState<'' | 'copied' | 'failed'>('');
-  const share = async () => {
-    const full = `${text}\n${location.origin}/run`;
-    if (navigator.share) {
-      try { await navigator.share({ text: full }); return; } catch (e) { if ((e as Error).name === 'AbortError') return; }
-    }
-    try { await navigator.clipboard.writeText(full); setState('copied'); } catch { setState('failed'); }
-  };
-  return <button className="btn btn-lg" onClick={share}>{state === 'copied' ? 'Copied ✓' : state === 'failed' ? 'Couldn’t copy' : 'Share result'}</button>;
 }

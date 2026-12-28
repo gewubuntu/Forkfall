@@ -12,7 +12,7 @@ import { FxLayer } from '../game/FxLayer.tsx';
 import { useBoardGestures } from '../game/gestures.ts';
 import { COMPACT_QUERY, useMedia } from '../lib/useMedia.ts';
 import { RACE_COLOR, RACE_INFO, raceName } from '../game/meta.ts';
-import { spriteSvg } from '../lib/art.ts';
+import { sprite } from '../lib/art.ts';
 import { lessonsDoneLocally, markLessonDone } from '../lib/cosmetics.ts';
 import { Dialog, Log, Preview, Side } from '../game/Board.tsx';
 
@@ -40,7 +40,7 @@ function LessonPicker() {
           const isDone = done.includes(l.id);
           return (
             <Link key={l.id} to={`/learn/${l.id}`} className={`panel lesson-card ${isDone ? 'done' : ''}`} style={{ ['--rc' as string]: RACE_COLOR[l.race] }}>
-              <img src={spriteSvg(LESSON_SPRITE[l.id])} alt="" />
+              <img {...sprite(LESSON_SPRITE[l.id])} alt="" />
               <div>
                 <span className="lesson-n">{i === 0 ? 'Start here' : `Race lesson ${i}`}</span>
                 <h2>{l.title}</h2>

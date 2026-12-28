@@ -9,7 +9,7 @@ import type { BoardPlay, PlayAction } from './useBoardPlay.ts';
 
 /**
  * The playable board: both sides, the turn bar between them and your hand, plus the choices a card can ask for.
- * Shared by the live match and Fork Run. No wallet or auth code in here (lesson.html loads it too).
+ * Shared by the live match and Fork Run. No wallet or auth code in here (light.html loads it too).
  */
 export function Arena({ s, legal, play, hits, sending, arena, onHover, turnbar }: {
   s: MatchSnapshot; legal: Action[]; play: BoardPlay; hits: Set<string>; sending?: boolean;
@@ -19,7 +19,7 @@ export function Arena({ s, legal, play, hits, sending, arena, onHover, turnbar }
   const seat = s.seat;
   const me = (seat ?? 0) as Seat;
   const op = (1 - me) as Seat;
-  const { sel, targets, readyUnits, playableHand, armedHand, choice, touch } = play;
+  const { sel, targets, readyUnits, playableHand, choice } = play;
   const attacker = sel?.kind === 'unit' ? v.players[me].board.find((u) => u.uid === sel.uid) : undefined;
   const lethal = seat !== null && lethalNow(v, me, readyUnits);
   const swarmBonus = (side: Seat, u: UnitState) => attackOf(v, side, u) - u.attack;
@@ -59,18 +59,7 @@ export function Arena({ s, legal, play, hits, sending, arena, onHover, turnbar }
         {seat !== null && (
           // The picked-up card's bar sits outside .hand: a scrolling hand (wider touch screens) would clip it.
           <div className="hand-wrap">
-            {touch && armedHand && (
-              <div className="armed" role="status" onClick={(e) => e.stopPropagation()}>
-                <div className="armed-text">
-                  <b>{card(armedHand.cardId).name}</b>
-                  <span>{card(armedHand.cardId).text}</span>
-                </div>
-                <button className="btn btn-ghost icon-only" onClick={() => play.setZoom(armedHand.cardId)} aria-label="Card details">ⓘ</button>
-                {play.needsTarget
-                  ? <span className="armed-hint">Tap a glowing target</span>
-                  : <button className="btn btn-primary" onClick={() => play.commitHand(armedHand.uid)} disabled={sending}>Play</button>}
-              </div>
-            )}
+            <ArmedCard play={play} sending={sending} />
             <div className="hand" aria-label="Your hand" style={{ ['--n' as string]: Math.max(1, v.hand.length) }}>
               {v.hand.map((h) => (
                 <GameCard key={h.uid} handUid={h.uid} cardId={h.cardId} cost={costOf(h.uid)}
@@ -108,5 +97,21 @@ export function Arena({ s, legal, play, hits, sending, arena, onHover, turnbar }
       )}
       {play.zoom !== null && <CardZoom cardId={play.zoom} onClose={() => play.setZoom(null)} />}
     </>
+  );
+}
+
+/** Touch screens: the picked-up hand card's text at a readable size, and the button that plays it. */
+export function ArmedCard({ play, sending }: { play: BoardPlay; sending?: boolean }) {
+  const h = play.armedHand;
+  if (!play.touch || !h) return null;
+  const c = card(h.cardId);
+  return (
+    <div className="armed" role="status" onClick={(e) => e.stopPropagation()}>
+      <div className="armed-text"><b>{c.name}</b><span>{c.text}</span></div>
+      <button className="btn btn-ghost icon-only" onClick={() => play.setZoom(h.cardId)} aria-label="Card details">ⓘ</button>
+      {play.needsTarget
+        ? <span className="armed-hint">Tap a glowing target</span>
+        : <button className="btn btn-primary" onClick={() => play.commitHand(h.uid)} disabled={sending}>Play</button>}
+    </div>
   );
 }

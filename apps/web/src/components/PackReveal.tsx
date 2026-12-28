@@ -5,7 +5,7 @@ import { GameCard } from './GameCard.tsx';
 /** Foils come back from PackSale as FOIL_OFFSET + id. */
 const FOIL_OFFSET = 20_000;
 const baseOf = (id: number) => (id >= FOIL_OFFSET ? id - FOIL_OFFSET : id);
-import { LOGO_MARK, spriteSvg } from '../lib/art.ts';
+import { LOGO_MARK, ponchoArt } from '../lib/art.ts';
 import { backClass } from '../lib/cosmetics.ts';
 import { pullHeadline, pullImage, shareLinks, shareOrDownload } from '../lib/sharePull.ts';
 import { useParticles } from '../lib/particles.ts';
@@ -143,7 +143,7 @@ export function PackReveal({ ids, fresh, packId, kind = 0, back, onClose, next }
               aria-label={phase === 'ready' ? 'Tear the pack open' : 'Sealed pack, waiting for confirmation'}>
               {phase !== 'sealed' && <span className="pack-rays" aria-hidden />}
               <span className="pk-top" aria-hidden />
-              <span className="pk-body" aria-hidden><img src={kind === 1 ? spriteSvg(48) : LOGO_MARK} alt="" /><b>{kind === 1 ? 'PONCHO' : 'SET 1'}</b><small>5 cards</small></span>
+              <span className="pk-body" aria-hidden><img src={kind === 1 ? ponchoArt(48) : LOGO_MARK} alt="" /><b>{kind === 1 ? 'PONCHO' : 'SET 1'}</b><small>5 cards</small></span>
             </button>
           )}
           {phase === 'dealt' && ids && (

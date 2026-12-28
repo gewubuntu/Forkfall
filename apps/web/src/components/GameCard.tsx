@@ -2,7 +2,7 @@ import { card, type UnitState } from '@forkfall/engine';
 import type { CSSProperties, KeyboardEvent, MouseEvent } from 'react';
 import type { Forecast } from '../game/forecast.ts';
 import { KEYWORD_LABEL, RACE_COLOR } from '../game/meta.ts';
-import { spriteArt } from '../lib/art.ts';
+import { ponchoArt, spriteCell } from '../lib/art.ts';
 import { backClass } from '../lib/cosmetics.ts';
 
 /**
@@ -62,7 +62,7 @@ export function GameCard(p: GameCardProps) {
   ].filter(Boolean).join(' ');
   const style = { ['--rc' as string]: RACE_COLOR[c.faction] } as CSSProperties;
   const interactive = !!p.onClick;
-  const art = spriteArt(p.cardId);
+  const art = ponchoArt(p.cardId);
   const onKey = (e: KeyboardEvent) => { if (interactive && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); p.onClick!(); } };
   const onClick = (e: MouseEvent) => { e.stopPropagation(); p.onClick?.(); };
 
@@ -78,7 +78,7 @@ export function GameCard(p: GameCardProps) {
       data-nl={nameStep(c.name) || undefined}
       role={interactive ? 'button' : undefined}
       tabIndex={interactive ? 0 : undefined}
-      aria-label={p.label ?? `${c.name}${u ? `, ${atk} attack, ${hp} health` : `, costs ${p.cost ?? c.cost}`}${p.forecast ? `. Attack: ${p.forecast.kills ? 'destroys it' : `deals ${p.forecast.deals}`}, ${p.forecast.dies ? 'your unit is destroyed' : `your unit takes ${p.forecast.takes}`}` : ''}`}
+      aria-label={p.label ?? `${c.name}${u ? `, ${atk} attack, ${hp} health${kws.length ? `, ${kws.join(', ')}` : ''}` : `, costs ${p.cost ?? c.cost}`}${p.forecast ? `. Attack: ${p.forecast.kills ? 'destroys it' : `deals ${p.forecast.deals}`}, ${p.forecast.dies ? 'your unit is destroyed' : `your unit takes ${p.forecast.takes}`}` : ''}`}
       aria-pressed={interactive ? !!p.selected : undefined}
       onClick={interactive ? onClick : undefined}
       onKeyDown={onKey}
@@ -87,12 +87,13 @@ export function GameCard(p: GameCardProps) {
       onFocus={() => p.onHover?.(p.cardId)}
       onBlur={() => p.onHover?.(null)}
     >
+      {u?.keywords.includes('guard') && <GuardMark />}
       {!u && <span className={`gc-cost ${p.cost !== undefined && p.cost < c.cost ? 'cheaper' : ''}`}>{p.cost ?? c.cost}</span>}
       {chain && <span className="gc-chain">{chain}</span>}
       <div className="gc-art">
-        {'src' in art
-          ? <img src={art.src} alt="" draggable={false} loading="lazy" decoding="async" />
-          : <span className="gc-sprite" style={art.style} aria-hidden />}
+        {art
+          ? <img src={art} alt="" draggable={false} loading="lazy" decoding="async" />
+          : <span className="gc-sprite" style={spriteCell(p.cardId)} aria-hidden />}
       </div>
       <div className="gc-name">{c.name}</div>
       {size !== 'board' && size !== 'mini' && <div className="gc-text">{c.text}</div>}
@@ -115,6 +116,15 @@ export function GameCard(p: GameCardProps) {
     </div>
   );
 }
+
+/** A shield on every Guard in play: it has to be attacked first, and phones have no room for the keyword's name. */
+const GuardMark = () => (
+  <svg className="gc-guard" viewBox="0 0 11 12" shapeRendering="crispEdges" aria-hidden>
+    <path fill="#0a0c12" d="M0 0h11v8h-1v1H9v1H8v1H7v1H4v-1H3v-1H2V9H1V8H0z" />
+    <path fill="#dfe9ff" d="M1 1h9v6H9v1H8v1H7v1H4V9H3V8H2V7H1z" />
+    <path fill="#5f8df5" d="M5 2h4v5H8v1H7v1H5z" />
+  </svg>
+);
 
 /** Face-down card back for hidden hands and decks. */
 export function CardBack({ small, back }: { small?: boolean; back?: string | null }) {

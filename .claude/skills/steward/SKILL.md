@@ -37,6 +37,8 @@ When a command here fails for a reason that isn't the PR, fix the line in the sa
   `origin/main`, run `pnpm rules:bump` once and pin the fingerprint it prints in `SHIPPED` there. Text-only edits
   need no bump. A change to the engine's own logic has no table to diff: gate it on `g.rules` by hand (README,
   "Rules versions").
+- Daily puzzles: `packages/engine/src/puzzles.data.ts` is written by `pnpm puzzles` (under a minute). When a card change
+  makes `packages/engine/test/puzzle.test.ts` fail, regenerate it instead of editing a board by hand.
 - ABIs: `packages/sdk/src/abis.ts` is hand-written; after `cd contracts && forge build`, `pnpm test:abi` compares it
   with the built contracts. Edit it to match.
 - Lockfile: `pnpm install` (never edit `pnpm-lock.yaml` by hand).

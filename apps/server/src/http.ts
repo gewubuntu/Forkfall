@@ -403,7 +403,7 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
 const MIME: Record<string, string> = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json',
   '.webp': 'image/webp', '.avif': 'image/avif', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.woff': 'font/woff', '.wasm': 'application/wasm',
-  '.ico': 'image/x-icon', '.txt': 'text/plain',
+  '.ico': 'image/x-icon', '.txt': 'text/plain', '.webmanifest': 'application/manifest+json',
 };
 /** Text-like files worth compressing (images and fonts already are). */
 const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.svg', '.json', '.wasm', '.txt']);
@@ -417,14 +417,14 @@ const staticCache = new Map<string, { mtime: number; raw: Buffer; br?: Buffer; g
  */
 function serveStatic(req: IncomingMessage, path: string, res: ServerResponse, dir?: string) {
   if (!dir) throw new ApiError(404, 'not found');
-  const rel = normalize(path === '/' ? '/index.html' : path).replace(/^(\.\.[/\\])+/, '');
+  const rel = normalize(path).replace(/^(\.\.[/\\])+/, '');
   let file = join(dir, rel);
   if (!file.startsWith(dir) || !existsSync(file) || !statSync(file).isFile()) {
     // A missing build file (an old chunk after a deploy) must fail, not get the app page cached for a year.
     if (file.startsWith(join(dir, 'assets/'))) throw new ApiError(404, 'not found');
-    // A lesson or Fork Run opened from a link gets the lighter page without the wallet stack (apps/web/lesson.html), when built.
-    const lesson = join(dir, 'lesson.html');
-    file = /^\/(learn\/[^/]+|run)\/?$/.test(path) && existsSync(lesson) ? lesson : join(dir, 'index.html');
+    // The landing page, a lesson, Fork Run and the puzzle get the lighter page without the wallet stack (apps/web/light.html), when built.
+    const light = join(dir, 'light.html');
+    file = /^\/((learn\/[^/]+|run|puzzle)\/?)?$/.test(path) && existsSync(light) ? light : join(dir, 'index.html');
   }
   const ext = extname(file);
   const mtime = statSync(file).mtimeMs;

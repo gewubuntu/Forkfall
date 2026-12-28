@@ -18,7 +18,7 @@ import { join } from 'node:path';
 
 export const PAGES: { path: string; name: string; floor?: number }[] = [
   { path: '/', name: 'Landing' },
-  // A lesson link loads the lighter lesson page (lesson.html) and scores ~95: a drop to 85 means something regressed.
+  // The landing page and a lesson link load the lighter page (light.html); the lesson scores ~95: a drop to 85 means something regressed.
   { path: '/learn/basics', name: 'Tutorial board', floor: 0.9 },
 ];
 export const FLOOR = 0.8;

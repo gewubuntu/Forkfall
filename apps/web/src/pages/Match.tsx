@@ -20,7 +20,7 @@ import { Arena } from '../game/Arena.tsx';
 import { useBoardPlay } from '../game/useBoardPlay.ts';
 import { summarize, useCountUp } from '../game/summary.ts';
 import { useMatch } from '../game/useMatch.ts';
-import { spriteSvg } from '../lib/art.ts';
+import { sprite } from '../lib/art.ts';
 import { inTime, shortAddr } from '../lib/format.ts';
 import { practiceOpts, startPractice, type PracticeOpts } from '../lib/lastPractice.ts';
 import { useLiveTopic } from '../lib/live.ts';
@@ -249,7 +249,7 @@ function Result({ s, events, onClose }: { s: MatchSnapshot; events: GameEvent[];
   return (
     <div className="modal-bg result-bg">
       <div className={`modal result ${tone}`} role="dialog" aria-modal="true" aria-label={outcome}>
-        {winnerSprite && <img className="result-sprite" src={spriteSvg(winnerSprite)} alt="" />}
+        {winnerSprite && <img className="result-sprite" {...sprite(winnerSprite)} alt="" />}
         <h2 className="result-title">{outcome}</h2>
         <p className="muted">{reason} · turn {v.turn} · Treasury {Math.max(0, v.players[firstSeat(seat)].treasury)} – {Math.max(0, v.players[1 - firstSeat(seat)].treasury)}</p>
         <MatchStats events={events} seat={firstSeat(seat)} spectator={seat === null} />

@@ -9,7 +9,7 @@ import { friendlyError } from '../chain/errors.ts';
 import { useHub } from '../chain/useHub.ts';
 import { useSeasonStats, useSettled, useSettleMatch } from '../chain/useSettlement.ts';
 import { RACE_INFO, raceName } from '../game/meta.ts';
-import { avatarSvg, spriteSvg } from '../lib/art.ts';
+import { avatarSvg, sprite } from '../lib/art.ts';
 import { inTime, shortAddr } from '../lib/format.ts';
 
 type Tab = 'history' | 'leaderboard' | 'league';
@@ -196,7 +196,7 @@ function MatchRow({ m, seat, settled, onchain, busy, onSign, onSettle }: {
 }
 
 function RaceSprite({ race }: { race: MatchSummary['players'][number]['race'] }) {
-  return <img className="mr-sprite" src={spriteSvg(RACE_INFO[race].sprite)} alt={`You: ${raceName(race)}`} title={`You played ${raceName(race)}`} />;
+  return <img className="mr-sprite" {...sprite(RACE_INFO[race].sprite)} alt={`You: ${raceName(race)}`} title={`You played ${raceName(race)}`} />;
 }
 
 function ago(ts: number): string {

@@ -23,9 +23,11 @@ import { ConnectModalProvider } from './components/ConnectModal.tsx';
 import { TxProvider } from './chain/Tx.tsx';
 import { reconnectRecent, wagmiConfig } from './wagmi.ts';
 
+import { takeConnectRequest } from './lib/boot.ts';
 import { captureRef } from './lib/invite.ts';
 
 captureRef();
+takeConnectRequest();
 
 /** Restores the last wallet connection once on load (see reconnectRecent). */
 function Reconnect({ children }: { children: ReactNode }) {

@@ -1,0 +1,18 @@
+/* A staircase, like the terraces above: every opponent stands a step higher than the last. */
+.run-path { --step: 26px; list-style: none; margin: 8px 0 36px; padding: 0; display: grid; grid-template-columns: repeat(7, 1fr); align-items: end; }
+.run-path li { display: grid; justify-items: center; }
+.run-path img { width: calc(76px + var(--n) * 10px); height: auto; aspect-ratio: 1; image-rendering: pixelated; margin-bottom: calc(var(--n) * -1px - 7px); position: relative; }
+.run-path div { width: 100%; height: calc(104px + var(--n) * var(--step)); padding: 16px 8px 0; text-align: center; background: color-mix(in srgb, var(--rc) 26%, #0c111f); border-top: 5px solid var(--rc); }
+.run-path b { display: block; font-size: 16px; line-height: 1.25; }
+.run-path span { display: block; margin-top: 6px; font-size: 14px; line-height: 1.4; color: #d3dbee; }
+.run-path i { display: none; font-style: normal; }
+
+@media (max-width: 760px) {
+  /* On a phone the stairs lie down: each bar is as long as that opponent's Treasury. */
+  .run-path { grid-template-columns: minmax(0, 1fr); margin: 28px 0; gap: 4px; }
+  .run-path li { grid-template-columns: 72px minmax(0, 1fr); align-items: center; width: calc(46% + var(--t) * 54% / 34); background: color-mix(in srgb, var(--rc) 26%, #0c111f); border-left: 5px solid var(--rc); padding: 6px 0; }
+  .run-path img { width: calc(44px + var(--n) * 4px); margin: 0; }
+  .run-path div { height: auto; padding: 0; border: 0; background: none; text-align: left; }
+  .run-path b { font-size: 17px; } .run-path span { margin-top: 1px; } .run-path br { display: none; } .run-path span { white-space: nowrap; }
+  .run-path i { display: inline; }
+}

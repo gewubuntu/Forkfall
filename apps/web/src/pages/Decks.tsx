@@ -9,7 +9,7 @@ import { ManaCurve } from '../components/ManaCurve.tsx';
 import { RACE_COLOR, RACE_INFO } from '../game/meta.ts';
 import { copyText } from '../lib/clipboard.ts';
 import { deckName, setDeckName } from '../lib/deckNames.ts';
-import { spriteSvg } from '../lib/art.ts';
+import { sprite } from '../lib/art.ts';
 import { shortAddr } from '../lib/format.ts';
 
 export function Decks() {
@@ -39,7 +39,7 @@ export function Decks() {
         <div className="new-deck">
           {RACES.map((r) => (
             <Link key={r} className="btn" to={`/decks/new?race=${r}&starter=1`} style={{ ['--rc' as string]: RACE_COLOR[r] }}>
-              <img src={spriteSvg(RACE_INFO[r].sprite)} alt="" className="btn-sprite" />New {RACE_INFO[r].name}
+              <img {...sprite(RACE_INFO[r].sprite)} alt="" className="btn-sprite" />New {RACE_INFO[r].name}
             </Link>
           ))}
           <Link className="btn btn-ghost" to="/decks/new?import=1">Import code</Link>
@@ -76,7 +76,7 @@ function DeckTile({ d, fresh }: { d: MyDeck; fresh: boolean }) {
   return (
     <article className={`panel deck-tile ${fresh ? 'fresh' : ''}`} style={{ ['--rc' as string]: RACE_COLOR[d.race] }}>
       <div className="dt-head">
-        <img src={spriteSvg(RACE_INFO[d.race].sprite)} alt="" />
+        <img {...sprite(RACE_INFO[d.race].sprite)} alt="" />
         <div className="dt-title">
           {editing ? (
             <form onSubmit={(e) => { e.preventDefault(); save(); }}>
@@ -90,7 +90,7 @@ function DeckTile({ d, fresh }: { d: MyDeck; fresh: boolean }) {
         <span className={`badge ${status.cls}`}>{status.text}</span>
       </div>
       {fresh && <p className="ok small">✓ Registered on-chain</p>}
-      <div className="dt-top">{top.map((c) => <img key={c.id} src={spriteSvg(c.id)} alt={c.name} title={c.name} />)}</div>
+      <div className="dt-top">{top.map((c) => <img key={c.id} {...sprite(c.id)} alt={c.name} title={c.name} />)}</div>
       <ManaCurve costs={d.cardIds.map((id) => card(id).cost)} />
       <div className="dt-actions">
         <button className="btn btn-primary" disabled={!d.owned} onClick={() => navigate(`/play?deck=${d.id}`)}>Play</button>

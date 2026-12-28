@@ -9,7 +9,7 @@ import { describeEvent, KEYWORD_HELP, KEYWORD_LABEL, RACE_INFO, raceName } from 
 
 /*
  * Board pieces shared by the live match, replays and lessons. Kept free of wallet and auth code, so a lesson page
- * can show a board without loading the wallet stack (lesson.html).
+ * can show a board without loading the wallet stack (light.html).
  */
 
 // ─── Player side: identity, Treasury, Gas, deck, hand, predictions ────────────

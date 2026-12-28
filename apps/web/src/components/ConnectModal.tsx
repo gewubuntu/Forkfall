@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useConnect, useConnection, useConnectors, type Connector } from 'wagmi';
+import { takeConnectRequest } from '../lib/boot.ts';
 import { currentWalletEnv, openInWalletLinks, WALLET_NAMES } from '../lib/walletEnv.ts';
 import { walletConnectEnabled } from '../wagmi.ts';
 
@@ -13,7 +14,7 @@ export function useConnectModal(): ConnectModalApi {
 }
 
 export function ConnectModalProvider({ children }: { children: ReactNode }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(takeConnectRequest);
   const api = useMemo(() => ({ open: () => setOpen(true), close: () => setOpen(false) }), []);
   return <Ctx.Provider value={api}>{children}{open && <ConnectModal onClose={api.close} />}</Ctx.Provider>;
 }

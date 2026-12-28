@@ -9,6 +9,8 @@
 .run-lobby .lead { font-size: 18px; color: #d6dbe8; max-width: 34em; margin: 10px 0 0; }
 .run-kicker { margin: 0 0 6px; color: var(--ok); font-weight: 700; font-size: 13.5px; }
 .run-start { display: flex; gap: 12px; flex-wrap: wrap; margin: 20px 0 10px; align-items: stretch; }
+.run-today { margin-top: 40px; }
+.run-today h2 { font-family: var(--font-pixel); font-size: 30px; line-height: 1; margin: 0; }
 .run-open { margin: 24px 0; display: grid; gap: 14px; justify-items: start; }
 .run-open p { margin: 0; }
 .run-open .row { display: flex; gap: 10px; flex-wrap: wrap; }

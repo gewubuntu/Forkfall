@@ -1,0 +1,83 @@
+/* The daily puzzle's board (game/Puzzle.tsx), on the landing page and on /puzzle. */
+.pz { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); grid-template-rows: 1fr 1fr; column-gap: 56px; row-gap: 24px; }
+.pz-head { align-self: end; }
+.pz-head h1, .pz-head h2 { font-family: var(--font-pixel); font-size: clamp(36px, 4.4vw, 56px); line-height: 1; letter-spacing: 0; margin: 0; }
+.pz-intro { font-size: 18px; line-height: 1.5; color: #dbe2f2; margin-top: 18px; }
+.pz-intro p { margin: 0; }
+.pz-foot { grid-column: 1; }
+.pz-tip { margin: 0 0 14px; min-height: 3em; font-size: 15px; color: #a9b4cf; }
+.pz-tip.stuck { color: #ffd98a; }
+.pz-buttons { display: flex; gap: 8px; }
+
+/* Their ground above, yours below: two fields of the races' colours, dithered where they meet. */
+.pz-board { grid-column: 2; grid-row: 1 / 3; min-width: 0; position: relative; --f: color-mix(in srgb, var(--foe) 25%, #0b1020); --m: color-mix(in srgb, var(--mine) 23%, #0b1020); }
+.pz-row, .pz-hand { display: grid; grid-template-columns: 156px minmax(0, 1fr); align-items: center; padding: 14px 22px 14px 0; position: relative; }
+.pz-row { min-height: 200px; }
+.pz-row.foe { background: var(--f); border-bottom: 5px solid var(--foe); }
+.pz-row.mine { background: var(--m); }
+.pz-row::after { content: ''; position: absolute; left: 0; right: 0; height: 15px; z-index: 0; pointer-events: none; --d: color-mix(in srgb, var(--foe) 45%, #0b1020);
+  background: repeating-conic-gradient(var(--d) 0 25%, transparent 0 50%) 0 100% / 10px 10px; }
+.pz-row.foe::after { bottom: 0; }
+.pz-row.mine::after { display: none; }
+.pz-corner { display: grid; justify-items: center; align-content: center; position: relative; z-index: 1; }
+.pz-corner img { width: 96px; height: 96px; image-rendering: pixelated; }
+.pz-row.mine .pz-corner img { width: 128px; height: 128px; transform: scaleX(-1); }
+.pz-units { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; position: relative; z-index: 1; }
+.pz-units .gcard { width: 88px; }
+.pz-treasury { border: 0; border-radius: 0; background: none; min-width: 120px; padding: 4px 10px; gap: 0; }
+.pz-treasury .t-label { font-size: 14px; letter-spacing: 0; text-transform: none; font-weight: 600; min-width: 0; color: #fff; order: 2; }
+.pz-treasury .t-val { font-size: 64px; line-height: 1; color: #fff; }
+.pz-treasury.target { background: rgba(255, 93, 115, .28); }
+.pz.won .pz-treasury .t-val { color: #7bf0b4; }
+
+.pz-hand { background: color-mix(in srgb, var(--mine) 11%, #0b1020); min-height: 246px; padding-top: 20px; padding-bottom: 18px; }
+.pz-gas { gap: 8px; font-size: 15px; font-weight: 600; color: #a5e9f7; }
+.pz-gas .gas-pips { flex-wrap: wrap; justify-content: center; max-width: 72px; }
+.pz-cards { display: flex; justify-content: center; gap: 14px; }
+.pz-cards .gcard { width: 130px; --u: 1cqw; }
+.pz-cards .gcard.is-dim { opacity: 1; filter: brightness(.55) saturate(.7); }
+.pz-solved { grid-template-columns: minmax(0, 1fr); align-content: center; justify-items: center; text-align: center; gap: 20px; padding: 24px; }
+.pz-solved p { margin: 0; font-size: 18px; line-height: 1.5; max-width: 30em; color: #dbe2f2; }
+.pz-solved b { color: #fff; }
+.pz-solved > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+
+@media (max-width: 1040px) {
+  .pz { grid-template: none / minmax(0, 1fr); row-gap: 20px; }
+  .pz-board, .pz-foot { grid-column: 1; grid-row: auto; }
+  .pz-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 76px; }
+  .pz-foot .armed { position: static; flex: 1; }
+  .pz-tip { min-height: 0; margin: 0; }
+  .pz-buttons { flex: none; }
+}
+@media (max-width: 640px) {
+  /* Edge to edge, and low enough that the board and its buttons share one screen. */
+  .pz-board { margin: 0 calc(var(--gutter) * -1); }
+  .pz-row, .pz-hand { padding: 10px; min-height: 0; }
+  .pz-row.foe { grid-template-columns: 92px minmax(0, 1fr); }
+  .pz-row.mine, .pz-hand { grid-template-columns: minmax(0, 1fr); }
+  .pz-row.mine .pz-corner { display: none; }
+  .pz-row.mine { padding-bottom: 18px; }
+  .pz-corner img { width: 64px; height: 64px; }
+  .pz-treasury { min-width: 84px; }
+  .pz-treasury .t-val { font-size: 50px; }
+  .pz-units { gap: 8px; min-height: 146px; align-items: center; }
+  .pz-units .gcard { width: min(84px, calc((100vw - 20px - 24px) / 4)); }
+  .pz-row.foe .gcard { width: min(82px, calc((100vw - 112px - 16px) / 3)); }
+  .pz-hand { gap: 14px; padding-bottom: 14px; }
+  .pz-gas { grid-auto-flow: column; justify-content: center; align-items: center; gap: 10px; }
+  .pz-gas .gas-pips { max-width: none; }
+  .pz-cards { gap: 10px; }
+  .pz-cards .gcard { width: min(110px, calc((100vw - 20px - (var(--n) - 1) * 10px) / var(--n))); }
+  .pz-solved { padding: 28px 16px; min-height: 250px; }
+}
+
+/* /puzzle: the week as a staircase of difficulty; solved days are lit. */
+.pz-page { padding-top: clamp(16px, 4vh, 56px); }
+.pz-week { display: flex; gap: 4px; margin-top: 22px; }
+.pz-week button { display: grid; justify-items: center; align-content: end; gap: 6px; flex: 1; max-width: 48px; height: 66px; padding: 0 0 6px; border: 0; background: none; font-size: 14px; font-weight: 600; color: #dbe2f2; cursor: pointer; }
+.pz-week button:disabled { color: var(--dim); cursor: default; }
+.pz-level { width: 100%; background: #3d4a70; }
+.pz-week button:hover:not(:disabled) .pz-level { background: #5a6a98; }
+.pz-week button:disabled .pz-level { background: #1b2136; }
+.pz-week .done .pz-level { background: var(--ok); }
+.pz-week [aria-pressed='true'] { box-shadow: inset 0 -3px 0 #fff; color: #fff; }

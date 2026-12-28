@@ -12,7 +12,7 @@ import { ChallengeWaiting, IncomingChallenges, loadWaiting, saveWaiting } from '
 import { isAddress } from 'viem';
 import { deckName } from '../lib/deckNames.ts';
 import { RACE_INFO, raceName } from '../game/meta.ts';
-import { spriteSvg } from '../lib/art.ts';
+import { sprite } from '../lib/art.ts';
 import { shortAddr } from '../lib/format.ts';
 import { startPractice as launchPractice } from '../lib/lastPractice.ts';
 import { useLiveTopic } from '../lib/live.ts';
@@ -181,7 +181,7 @@ export function Play() {
               className={`race-opt ${pref.race === r ? 'on' : ''}`} style={{ ['--rc' as string]: `var(--${r})` }}
               onClick={() => update({ race: r })} disabled={!!searching}
             >
-              <img src={spriteSvg(RACE_INFO[r].sprite)} alt="" />
+              <img {...sprite(RACE_INFO[r].sprite)} alt="" />
               <span className="ro-text">
                 <b>{RACE_INFO[r].name}</b>
                 <small>{RACE_INFO[r].chain} · {RACE_INFO[r].style}</small>
@@ -291,7 +291,7 @@ export function Play() {
                 <div className="lr-players">
                   {m.players.map((p, i) => (
                     <span key={i} className="lr-p" style={{ ['--rc' as string]: `var(--${p.race})` }}>
-                      <img src={spriteSvg(RACE_INFO[p.race].sprite)} alt="" />
+                      <img {...sprite(RACE_INFO[p.race].sprite)} alt="" />
                       <span>{raceName(p.race)}</span>
                       {p.agent && <span className="badge agent">Agent</span>}
                       <span className="mono muted">{shortAddr(p.address)}</span>

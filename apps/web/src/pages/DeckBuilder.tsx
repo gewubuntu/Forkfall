@@ -19,7 +19,7 @@ import { ManaCurve } from '../components/ManaCurve.tsx';
 import { RACE_COLOR, RACE_INFO } from '../game/meta.ts';
 import { copyText } from '../lib/clipboard.ts';
 import { deckName, setDeckName } from '../lib/deckNames.ts';
-import { spriteSvg } from '../lib/art.ts';
+import { sprite } from '../lib/art.ts';
 import { useParticles } from '../lib/particles.ts';
 import { sfx } from '../lib/sfx.ts';
 
@@ -175,7 +175,7 @@ export function DeckBuilder() {
           {RACES.map((r) => (
             <button key={r} role="radio" aria-checked={race === r} className={race === r ? 'on' : ''} style={{ ['--rc' as string]: RACE_COLOR[r] }}
               onClick={() => changeRace(r)} aria-label={RACE_INFO[r].name}>
-              <img src={spriteSvg(RACE_INFO[r].sprite)} alt="" /><span>{RACE_INFO[r].name}</span>
+              <img {...sprite(RACE_INFO[r].sprite)} alt="" /><span>{RACE_INFO[r].name}</span>
             </button>
           ))}
         </div>
@@ -302,9 +302,10 @@ function flyIntoDeck(id: number, from: HTMLElement | null) {
   if (!from || !to || reducedMotion()) { pulseRow(id, 'plus'); return; }
   const a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
   const img = document.createElement('img');
-  img.src = spriteSvg(id);
+  const art = sprite(id);
+  img.src = art.src;
   img.className = 'fly-card';
-  Object.assign(img.style, { left: `${a.left + a.width / 2 - 40}px`, top: `${a.top + 20}px` });
+  Object.assign(img.style, art.style, { left: `${a.left + a.width / 2 - 40}px`, top: `${a.top + 20}px` });
   document.body.appendChild(img);
   const dx = b.left + 30 - (a.left + a.width / 2 - 40), dy = b.top + b.height / 2 - 40 - (a.top + 20);
   const anim = img.animate([

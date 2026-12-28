@@ -8,7 +8,7 @@ import { GiftNote } from '../components/ChallengeGift.tsx';
 import { ChallengeWaiting, Challenger } from '../components/Challenges.tsx';
 import { WalletButton } from '../components/WalletButton.tsx';
 import { RACE_INFO } from '../game/meta.ts';
-import { spriteSvg } from '../lib/art.ts';
+import { sprite } from '../lib/art.ts';
 import { shortAddr, timeLeft } from '../lib/format.ts';
 import { SignInGate } from './SignInGate.tsx';
 
@@ -88,7 +88,7 @@ export function Challenge() {
               <div className="race-pick" role="radiogroup" aria-label="Race">
                 {RACES.map((r) => (
                   <button key={r} role="radio" aria-checked={race === r} className={`race-opt ${race === r ? 'on' : ''}`} style={{ ['--rc' as string]: `var(--${r})` }} onClick={() => setRace(r)}>
-                    <img src={spriteSvg(RACE_INFO[r].sprite)} alt="" />
+                    <img {...sprite(RACE_INFO[r].sprite)} alt="" />
                     <span className="ro-text"><b>{RACE_INFO[r].name}</b><small>{RACE_INFO[r].style}</small></span>
                   </button>
                 ))}

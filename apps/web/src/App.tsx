@@ -1,8 +1,11 @@
 import { Component, lazy, Suspense, useLayoutEffect, type ComponentType, type ReactNode } from 'react';
+import { knowsWallet } from './lib/boot.ts';
 import { isChunkLoadError, reloadForNewBuild } from './lib/chunkReload.ts';
-import { NavLink, Route, Routes, useLocation } from 'react-router';
+import { Link, NavLink, Route, Routes, useLocation } from 'react-router';
 import { useAuth } from './auth/AuthProvider.tsx';
 import { Logo } from './components/Logo.tsx';
+import { useConnectModal } from './components/ConnectModal.tsx';
+import { TestnetBanner } from './components/TestnetBanner.tsx';
 import { WalletButton } from './components/WalletButton.tsx';
 import { ComingSoon, Home } from './pages/Home.tsx';
 import { Landing } from './pages/Landing.tsx';
@@ -25,6 +28,7 @@ const Pass = page(() => import('./pages/Pass.tsx'), 'Pass');
 const Sealed = page(() => import('./pages/Sealed.tsx'), 'Sealed');
 const Play = page(() => import('./pages/Play.tsx'), 'Play');
 const Run = page(() => import('./pages/Run.tsx'), 'Run');
+const Puzzle = page(() => import('./pages/Puzzle.tsx'), 'Puzzle');
 const Profile = page(() => import('./pages/Profile.tsx'), 'Profile');
 const Replay = page(() => import('./pages/Replay.tsx'), 'Replay');
 const pageLoading = <div className="gate"><span className="spinner" aria-label="Loading" /></div>;
@@ -65,9 +69,12 @@ const TabIcon = ({ d }: { d: string }) => <svg viewBox="0 0 20 20" width="20" he
 
 export function App() {
   const auth = useAuth();
+  const modal = useConnectModal();
   const signedIn = auth.status === 'signedIn';
   const path = useLocation().pathname;
   // A replay (/matches/:id) is a board too; the match list (/matches) is not.
+  // The front page needs neither the referee nor a wallet: it shows while the config loads, and when it can't.
+  const landing = path === '/' && !auth.wallet && (auth.status === 'disconnected' || !knowsWallet());
   const inMatch = path.startsWith('/match/') || path.startsWith('/learn/') || /^\/matches\/[^/]/.test(path);
   // Phones hide the header and banner on the board and lock pull-to-refresh (game.css, html.in-match). Set before
   // the first paint, or the board jumps up when the header disappears (a layout shift).
@@ -78,8 +85,8 @@ export function App() {
 
   return (
     <>
-      <div className="testnet-banner">Testnet alpha: no real value. Never use a wallet that holds real funds.</div>
-      <header className="header">
+      <TestnetBanner />
+      <header className={`header${landing ? ' header-over' : ''}`}>
         <Logo />
         {signedIn && (
           <nav className="nav" aria-label="Main">
@@ -101,10 +108,12 @@ export function App() {
   );
 
   function body() {
+    if (landing) return <Landing onConnect={modal.open} />;
     // Lessons run entirely in the browser: no wallet, no sign-in, not even the server.
     if ((path === '/learn' || path.startsWith('/learn/')) && auth.status !== 'loading') return <Learn />;
     // Fork Run too: a whole game mode with nothing to sign.
     if (path === '/run' && auth.status !== 'loading') return <Run />;
+    if (path === '/puzzle' && auth.status !== 'loading') return <Puzzle />;
     // The economy page is public: no wallet, no sign-in.
     if (path === '/economy' && auth.status !== 'loading') return <Economy />;
     // The alpha numbers are public aggregates too.
@@ -119,13 +128,17 @@ export function App() {
       case 'offline':
         return (
           <div className="gate"><div className="card">
-            <h2>Server offline</h2>
-            <p className="lead">The Forkfall referee server is not reachable. Start it with <span className="mono">pnpm server</span> and reload.</p>
-            <button className="btn" onClick={() => location.reload()}>Retry</button>
+            <h2>Can’t reach the game server</h2>
+            <p className="lead">Matches, your collection and quests need it. Your cards are safe on-chain. Fork Run and the daily puzzle work without it.</p>
+            <div className="row-end">
+              <button className="btn btn-primary" onClick={() => location.reload()}>Try again</button>
+              <Link className="btn" to="/run">Play Fork Run</Link>
+              <Link className="btn" to="/puzzle">Daily puzzle</Link>
+            </div>
           </div></div>
         );
       case 'disconnected':
-        return <Landing />;
+        return <Landing onConnect={modal.open} />;
       case 'wrongChain':
       case 'needsSignIn':
       case 'signingIn':

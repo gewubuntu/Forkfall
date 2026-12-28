@@ -11,6 +11,7 @@
     "test:abi": "ABI_SYNC=1 vitest run packages/sdk/test/abi-sync.test.ts",
     "test:e2e": "playwright test -c apps/web/playwright.config.ts",
     "sim": "tsx packages/engine/scripts/simulate.ts",
+    "puzzles": "tsx packages/engine/scripts/puzzles.ts",
     "gen:cards": "tsx packages/engine/scripts/gen-solidity.ts",
     "rules:bump": "tsx packages/engine/scripts/rules-bump.ts",
     "server": "sh scripts/with-env.sh tsx apps/server/src/main.ts",

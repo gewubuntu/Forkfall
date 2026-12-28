@@ -4,12 +4,13 @@ import { LearnBanner } from '../components/LearnBanner.tsx';
 import { PassPanel } from '../components/PassPanel.tsx';
 import { QuestPanel } from '../components/QuestPanel.tsx';
 import { IncomingChallenges } from '../components/Challenges.tsx';
-import { spriteSvg } from '../lib/art.ts';
+import { sprite } from '../lib/art.ts';
 
-const MODES: { to: string; title: string; sprite: number; text: string }[] = [
-  { to: '/play', title: 'Find a match', sprite: 32, text: 'Ranked, casual, a friend or the practice bot.' },
-  { to: '/run', title: 'Fork Run', sprite: 8, text: 'Seven solo duels. A power-up after each win.' },
-  { to: '/sealed', title: 'Sealed', sprite: 16, text: 'Six packs, one deck, up to seven wins.' },
+const MODES: { to: string; title: string; sprite: number; color: string; text: string }[] = [
+  { to: '/play', title: 'Find a match', sprite: 32, color: 'var(--base-2)', text: 'Ranked, casual, a friend or the practice bot.' },
+  { to: '/run', title: 'Fork Run', sprite: 8, color: 'var(--agents)', text: 'Seven solo duels. A power-up after each win.' },
+  { to: '/puzzle', title: 'Puzzle', sprite: 9, color: 'var(--warn)', text: 'One turn to win. A new board every day.' },
+  { to: '/sealed', title: 'Sealed', sprite: 16, color: 'var(--prophets)', text: 'Six packs, one deck, up to seven wins.' },
 ];
 const MORE = [
   { to: '/collection', title: 'Collection', text: 'Starter decks, packs and crafting' },
@@ -25,9 +26,9 @@ export function Home() {
     <div className="page">
       <h1 className="home-title">What are you playing?</h1>
       <div className="home-modes">
-        {MODES.map((m) => (
-          <Link className="home-mode" to={m.to} key={m.to}>
-            <img src={spriteSvg(m.sprite)} alt="" />
+        {MODES.map((m, i) => (
+          <Link className={`home-mode ${i === 0 ? 'main' : ''}`} style={{ ['--mc' as string]: m.color }} to={m.to} key={m.to}>
+            <img {...sprite(m.sprite)} alt="" />
             <span><b>{m.title}</b><small>{m.text}</small></span>
           </Link>
         ))}

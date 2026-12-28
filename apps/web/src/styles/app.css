@@ -70,8 +70,9 @@
 @supports (height: 100dvh) { :root { --vh: 100dvh; } }
 
 * { box-sizing: border-box; }
-html, body, #root { min-height: 100%; }
-#root { overflow-x: clip; }
+/* The page fills the screen, so the phone's tab bar sits at the bottom of short ones too. */
+#root { display: flex; flex-direction: column; min-height: var(--vh); overflow-x: clip; }
+#root > main { flex: 1; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
 body {
   margin: 0;
@@ -104,13 +105,22 @@ button { font: inherit; color: inherit; }
 .btn:hover:not(:disabled) { border-color: var(--muted); }
 .btn:active:not(:disabled) { transform: translateY(1px); }
 .btn:disabled { opacity: .5; cursor: default; }
-.btn-primary {
-  border: 0; color: #06101f;
-  background: linear-gradient(90deg, var(--base-2), var(--base) 45%, var(--rh) 55%, var(--rh-2));
-  box-shadow: 0 6px 24px -6px var(--base-glow), 0 6px 24px -10px var(--rh-glow);
+/* Main actions are blocks on the art's pixel grid. The first one is white and stands on both chains' colours (the
+   logo's stem). The shape is drawn behind the label, so focus rings aren't clipped with it. */
+.btn-primary, .btn-lg { --px: 3px; position: relative; isolation: isolate; border-color: transparent; background: none; border-radius: 0; }
+.btn-primary::before, .btn-lg::before, .btn-lg:not(.btn-primary)::after {
+  content: ''; position: absolute; inset: -1px; z-index: -1; background: #3d4a70;
+  clip-path: polygon(var(--px) 0, calc(100% - var(--px)) 0, calc(100% - var(--px)) var(--px), 100% var(--px), 100% calc(100% - var(--px)), calc(100% - var(--px)) calc(100% - var(--px)), calc(100% - var(--px)) 100%, var(--px) 100%, var(--px) calc(100% - var(--px)), 0 calc(100% - var(--px)), 0 var(--px), var(--px) var(--px));
 }
-.btn-primary:hover:not(:disabled) { filter: brightness(1.08); }
-.btn-lg { padding: 14px 26px; font-size: 16px; border-radius: 10px; }
+.btn-primary { color: #0a0f1e; font-weight: 700; padding-bottom: calc(10px + var(--px)); }
+.btn-primary::before { background: linear-gradient(#fff, #e6eeff) 0 0 / 100% calc(100% - var(--px)) no-repeat, linear-gradient(90deg, var(--base) 50%, var(--rh) 50%); }
+.btn-primary:hover:not(:disabled), .btn-lg:hover:not(:disabled) { border-color: transparent; }
+.btn-primary:hover:not(:disabled)::before { background: linear-gradient(#fff, #fff) 0 0 / 100% calc(100% - var(--px)) no-repeat, linear-gradient(90deg, var(--base-2) 50%, var(--rh-2) 50%); }
+.btn-primary:active:not(:disabled) { transform: translateY(2px); }
+.btn-lg { --px: 4px; padding: 16px 26px; font-size: 16px; }
+.btn-lg.btn-primary { padding-bottom: calc(16px + var(--px)); }
+.btn-lg:not(.btn-primary)::after { inset: 1px; background: #141a2b; }
+.btn-lg:not(.btn-primary):hover:not(:disabled)::before { background: #7b8bbd; }
 .btn-sm { padding: 6px 12px; font-size: 13px; }
 .btn-ghost { background: transparent; border-color: transparent; color: var(--muted); }
 .btn-ghost:hover:not(:disabled) { color: var(--text); border-color: var(--line-2); }
@@ -119,9 +129,8 @@ button { font: inherit; color: inherit; }
 
 /* ─── Banner & header ──────────────────────────────── */
 .testnet-banner {
-  background: repeating-linear-gradient(-45deg, #2a2108 0 10px, #241c06 10px 20px);
-  color: #ffd98a; font-size: 12px; text-align: center; padding: calc(6px + var(--sat)) var(--gutter) 6px; letter-spacing: .02em;
-  border-bottom: 1px solid #3a2e0c;
+  background: #0d1019; color: #c9b98a; font-size: 12px; line-height: 1.4; text-align: center; padding: calc(5px + var(--sat)) 8px 5px;
+  border-bottom: 1px solid var(--line);
 }
 .header {
   position: sticky; top: 0; z-index: 20;
@@ -131,6 +140,10 @@ button { font: inherit; color: inherit; }
   border-bottom: 1px solid var(--line);
 }
 .header .spacer { flex: 1; }
+/* On the landing page the header lies over the picture, which already says FORKFALL. */
+.header-over { position: relative; margin-bottom: -68px; padding-left: 24px; padding-right: 24px; background: none; backdrop-filter: none; border: 0; }
+.header-over .logo-word { display: none; }
+.header-over .logo-mark { width: 36px; height: 36px; }
 .logo { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; min-height: 44px; }
 .logo-word { font-family: var(--font-pixel); font-size: 22px; font-weight: 700; letter-spacing: .06em; }
 .logo-mark { width: 26px; height: 26px; image-rendering: pixelated; }
@@ -182,59 +195,13 @@ button { font: inherit; color: inherit; }
 .badge.agent { background: #0d2f38; color: var(--agents); }
 .badge.banned { background: #3a1018; color: var(--danger); }
 
-/* ─── Landing hero ─────────────────────────────────────
-   The two home chains meet along a slanted fork behind the cards; the words stay on one calm side of it. */
-.hero {
-  position: relative; overflow: hidden; border-bottom: 1px solid var(--line);
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); align-items: center; gap: 24px;
-  min-height: min(620px, calc(var(--vh) - 100px)); padding: 40px max(var(--gutter), calc((100% - 1168px) / 2));
-  background:
-    radial-gradient(50% 80% at 100% 0%, rgba(163, 230, 53, .20), transparent 70%),
-    radial-gradient(50% 80% at 0% 0%, rgba(56, 189, 248, .20), transparent 70%),
-    linear-gradient(105deg, #0b1630 0 58%, #0d2416 58.1%);
-}
-.hero-copy { position: relative; z-index: 2; }
-.hero-title { font-family: var(--font-pixel); font-weight: 700; font-size: clamp(52px, 7vw, 92px); line-height: .95; margin: 0; letter-spacing: .02em;
-  background: linear-gradient(90deg, #bfe3ff, #ffffff 60%, #d9ffc2); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.hero-sub { font-size: 20px; line-height: 1.45; color: #d6dbe8; margin: 18px 0 26px; max-width: 25em; text-wrap: pretty; }
-.hero-ctas { display: flex; gap: 12px; flex-wrap: wrap; }
-.hero-note { font-size: 14px; color: #a9b1c6; margin: 14px 0 0; }
-/* The four Legendaries, held like a hand of cards. */
-.hero-fan { display: flex; justify-content: center; padding: 20px 0 30px; }
-.hero-fan .gcard { width: clamp(150px, 13.2vw, 188px); margin: 0 -26px; transform-origin: 50% 130%; animation: fan-in .7s cubic-bezier(.2,.8,.3,1) both; }
-.hero-fan .gcard:nth-child(1) { --r: -13deg; } .hero-fan .gcard:nth-child(2) { --r: -4.5deg; animation-delay: .06s; }
-.hero-fan .gcard:nth-child(3) { --r: 4.5deg; animation-delay: .12s; } .hero-fan .gcard:nth-child(4) { --r: 13deg; animation-delay: .18s; }
-.hero-fan .gcard { transform: rotate(var(--r)); }
-@keyframes fan-in { from { transform: rotate(0) translateY(60px); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .hero-fan .gcard { animation: none; } }
-
-.how { list-style: none; margin: 24px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; }
-.how li { display: flex; gap: 20px; align-items: center; }
-.how h3 { margin: 0 0 6px; font-size: 18px; line-height: 1.25; }
-.how p { margin: 0; color: #c2c8d6; }
-.ladder-cta { display: grid; grid-template-columns: 1.2fr 1fr; gap: 48px; align-items: center; }
-.ladder-cta .lead { margin-bottom: 22px; }
-.ladder-cta ul { list-style: none; margin: 0; padding: 0; }
-.ladder-cta li { padding: 16px 0; border-bottom: 1px solid var(--line); color: #c2c8d6; }
-.ladder-cta li:last-child { border: 0; }
-.ladder-cta li b { display: block; color: var(--text); font-size: 17px; }
-.ladder-cta .menu-wrap { display: inline-block; }
 
 /* ─── Sections ─────────────────────────────────────── */
 .wrap { max-width: 1200px; margin: 0 auto; padding: 0 var(--gutter); }
 .section { padding-top: 56px; padding-bottom: 56px; }
 .section h2 { font-family: var(--font-pixel); font-size: 26px; margin: 0 0 6px; letter-spacing: .03em; }
 .section .lead { color: var(--muted); margin: 0 0 28px; max-width: 640px; }
-.grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 20px; }
-.race-card { border-top: 3px solid var(--rc); }
-.race-card .rc-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
-.race-card img { width: 52px; height: 52px; image-rendering: pixelated; background: var(--bg-2); border-radius: 10px; padding: 5px; }
-.race-card h3 { font-family: var(--font-pixel); margin: 0; font-size: 20px; color: var(--rc); }
-.race-card .home { font-size: 12px; color: var(--muted); }
-.race-card p { margin: 0 0 10px; font-size: 14px; color: #c9cedb; }
-.race-card .beats { font-size: 12px; color: var(--muted); }
-.footer { border-top: 1px solid var(--line); padding: 28px var(--gutter); text-align: center; color: var(--dim); font-size: 13px; }
 
 /* ─── Sign-in card ─────────────────────────────────── */
 .gate { min-height: calc(var(--vh) - 120px); display: grid; place-items: center; padding: 32px var(--gutter);
@@ -269,17 +236,18 @@ button { font: inherit; color: inherit; }
 .page { max-width: 1200px; margin: 0 auto; padding: 28px var(--gutter) 56px; }
 .page h1 { font-family: var(--font-pixel); font-size: 32px; margin: 0 0 4px; letter-spacing: .02em; }
 .page h1.home-title { margin-bottom: 18px; }
-.home-modes { display: grid; grid-template-columns: 1.5fr 1fr 1fr; gap: 14px; margin-bottom: 22px; }
-.home-mode { display: flex; flex-direction: column; justify-content: flex-end; gap: 10px; min-height: 220px; padding: 20px; border-radius: var(--r-lg); text-decoration: none; position: relative; overflow: hidden;
-  background: linear-gradient(200deg, #232b40, var(--panel) 65%); border: 1px solid var(--line-2); transition: transform .15s, border-color .15s; }
-.home-mode:first-child { background: linear-gradient(105deg, #12305e 0 58%, #14502c 58.2%); }
-.home-mode:hover { transform: translateY(-3px); border-color: var(--muted); }
-.home-mode img { position: absolute; right: 14px; top: 14px; width: 108px; height: 108px; image-rendering: pixelated; }
-.home-mode:first-child img { width: 160px; height: 160px; }
-.home-mode span { display: grid; gap: 2px; position: relative; }
+.home-modes { display: grid; grid-template-columns: 1.4fr 1fr 1fr 1fr; gap: 12px; margin-bottom: 22px; }
+.home-mode { display: flex; flex-direction: column; justify-content: space-between; gap: 14px; min-height: 236px; padding: 18px 20px 22px; text-decoration: none;
+  background: color-mix(in srgb, var(--mc) 20%, #0d1222); box-shadow: inset 0 -4px 0 color-mix(in srgb, var(--mc) 50%, #0d1222); transition: background .12s; }
+.home-mode:hover { background: color-mix(in srgb, var(--mc) 30%, #0d1222); }
+.home-mode.main { background: linear-gradient(90deg, #143a78 0 50%, #17603a 50%); box-shadow: inset 0 -4px 0 #0a0d18; }
+.home-mode.main:hover { background: linear-gradient(90deg, #194690 0 50%, #1c7446 50%); }
+.home-mode img { width: 96px; height: 96px; image-rendering: pixelated; align-self: flex-end; flex: none; }
+.home-mode.main img { width: 128px; height: 128px; }
+.home-mode span { display: grid; gap: 4px; }
 .home-mode b { font-family: var(--font-pixel); font-size: 26px; line-height: 1.1; }
-.home-mode:first-child b { font-size: 36px; }
-.home-mode small { font-size: 14.5px; color: #d0d6e4; }
+.home-mode.main b { font-size: 34px; }
+.home-mode small { font-size: 14.5px; line-height: 1.4; color: #dfe5f3; }
 .home-more { display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--line); margin-top: 26px; }
 .home-more a { display: grid; padding: 16px 12px 16px 0; text-decoration: none; }
 .home-more a:hover b { text-decoration: underline; }
@@ -291,25 +259,18 @@ button { font: inherit; color: inherit; }
 .empty h2 { font-family: var(--font-pixel); color: var(--text); margin: 0 0 8px; }
 
 @media (max-width: 900px) {
-  .grid4 { grid-template-columns: repeat(2, 1fr); }
   .nav { display: none; }
-  .how, .ladder-cta { grid-template-columns: 1fr; gap: 24px; }
-  .hero { grid-template-columns: minmax(0, 1fr); min-height: 0; padding: 32px var(--gutter) 8px;
-    background: radial-gradient(90% 50% at 0% 0%, rgba(56, 189, 248, .22), transparent 70%), linear-gradient(165deg, #0b1630 0 62%, #0d2416 62.2%); }
 }
 @media (max-width: 640px) {
-  .hero-sub { font-size: 18px; margin: 14px 0 20px; }
-  .hero-ctas .btn { flex: 1 1 auto; }
-  /* A smaller hand of the same cards: scaled as a whole, so their type keeps its proportions. */
-  .hero-fan { padding: 24px 0 0; margin-bottom: -84px; zoom: .72; }
-  .home-modes { grid-template-columns: 1fr 1fr; }
-  .home-mode { min-height: 196px; padding: 14px; }
-  .home-mode img { width: 72px; height: 72px; }
-  .home-mode:first-child { grid-column: 1 / -1; min-height: 190px; }
-  .home-mode:first-child img { width: 112px; height: 112px; }
+  .page h1.home-title { font-size: 28px; line-height: 1.15; }
+  .home-modes { grid-template-columns: 1fr; gap: 8px; }
+  .home-mode { flex-direction: row-reverse; align-items: center; justify-content: flex-end; min-height: 0; padding: 12px 14px 16px; }
+  .home-mode img { width: 64px; height: 64px; align-self: center; }
+  .home-mode.main { padding: 20px 14px 24px; }
+  .home-mode.main img { width: 96px; height: 96px; }
   .home-mode b { font-size: 22px; }
+  .home-mode.main b { font-size: 28px; }
   .home-more { grid-template-columns: 1fr 1fr; }
-  .grid4 { grid-template-columns: 1fr; }
   .header { gap: 10px; }
   .logo-word { font-size: 18px; }
   .chip .addr { display: none; }
