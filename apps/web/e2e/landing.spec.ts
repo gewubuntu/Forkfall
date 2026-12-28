@@ -92,11 +92,33 @@ test('/puzzle keeps the week: earlier days stay open, later ones are closed, and
   await expect(page.getByRole('heading', { name: 'Today’s puzzle' })).toBeVisible();
 });
 
+test('the hero that comes with the page stays on screen until its code takes over: no spinner in between', async ({ page }) => {
+  await page.route(/\/assets\/Landing-.*\.js/, async (r) => { await new Promise((ok) => setTimeout(ok, 1000)); await r.continue(); });
+  // Every frame of the first two seconds: is "Play now" there, and is anything loading on top?
+  await page.addInitScript(() => {
+    const seen = ((window as unknown as { seen: string[] }).seen = []) as string[];
+    const look = () => {
+      if (document.querySelector('#root')?.childElementCount) seen.push(`${document.querySelector('.hero a[href="/run"]') ? 'hero' : 'no hero'}${document.querySelector('.gate .spinner') ? ' spinner' : ''}`);
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  await page.goto('/');
+  await expect(page.locator('.l-footer')).toBeAttached();
+  expect(await page.evaluate(() => [...new Set((window as unknown as { seen: string[] }).seen)])).toEqual(['hero']);
+});
+
 test('each race band starts a run with that race picked', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('region', { name: 'The four races' }).getByRole('link', { name: /^Prophets/ }).click();
-  await expect(page).toHaveURL(/\/run\?race=prophets$/);
   await expect(page.getByRole('radio', { name: /^Prophets/ })).toBeChecked();
+  // The link's race is a first pick only: playing another one and coming back to the lobby keeps the player's own.
+  await page.getByRole('radio', { name: /^Degens/ }).click();
+  await page.getByRole('button', { name: 'Free run' }).click();
+  await expect(page.getByText('Duel 1 of 7')).toBeVisible();
+  await page.evaluate(() => localStorage.removeItem('ff.run.v1'));
+  await page.reload();
+  await expect(page.getByRole('radio', { name: /^Degens/ })).toBeChecked();
 });
 
 test('"Connect wallet" opens the wallet list in the full app, at a clean address', async ({ page }) => {

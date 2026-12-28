@@ -140,15 +140,19 @@ export class Chain {
     this.lastSeason = { season, at: Date.now() };
     return season;
   }
-  /** The season for pages: about a minute old at most while the RPC answers, and the last known one while it doesn't. */
+  /** The season for pages: a minute or so old while the RPC answers, and the last known one while it doesn't. */
   async recentSeason(): Promise<number> {
     const last = this.lastSeason;
     if (!this.client || !last) return this.season();
-    if (Date.now() - last.at > SEASON_KEEP_MS) {
-      last.at = Date.now(); // a failed read waits its turn too, so a down RPC isn't hammered
-      this.season().catch((e) => console.error(`could not read the season; still showing ${last.season}: ${publicError(e)}`));
-    }
-    return last.season;
+    const age = Date.now() - last.at;
+    if (age <= SEASON_KEEP_MS) return last.season;
+    last.at = Date.now(); // a failed read waits its turn too, so a down RPC isn't hammered
+    const read = this.season().catch((e) => {
+      console.error(`could not read the season; still showing ${last.season}: ${publicError(e)}`);
+      return last.season;
+    });
+    // Nobody waits for the refresh, unless the page would show what was true when somebody last asked, hours ago.
+    return age > 10 * SEASON_KEEP_MS ? read : last.season;
   }
   /** The player's ranked rating this season, or null off-chain (the contract reports START_RATING before any game). */
   async rating(season: number, player: Address): Promise<number | null> {
@@ -391,9 +395,11 @@ export function revertReason(e: unknown): string {
  * in it, so they never go into a response, a match snapshot or a saved file.
  */
 export function publicError(e: unknown): string {
-  const text = e instanceof BaseError ? e.shortMessage : e instanceof Error ? e.message : String(e);
-  return text.replace(/\b(?:https?|wss?):\/\/[^\s"')]+/g, '(RPC)');
+  return withoutUrls(e instanceof BaseError ? e.shortMessage : e instanceof Error ? e.message : String(e));
 }
+const withoutUrls = (text: string) => text.replace(/\b(?:https?|wss?):\/\/[^\s"')]+/g, '(RPC)');
+/** The same for the server's own log, which is copied into issues and chats: everything viem says, without the key. */
+export const forLog = (e: unknown): unknown => (e instanceof BaseError ? withoutUrls(e.message) : e);
 /** The error came from talking to the chain, not from the request. */
 export const isChainError = (e: unknown): boolean => e instanceof BaseError;
 

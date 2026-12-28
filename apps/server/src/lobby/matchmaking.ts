@@ -1,6 +1,7 @@
 import { keccakHex, randomHex32, type Race } from '@forkfall/engine';
 import { eloUpdate, MODES, START_RATING, ZERO_ADDRESS, type Mode } from '@forkfall/sdk';
 import type { Address, Hex } from 'viem';
+import { forLog } from '../chain.ts';
 import { ApiError, same, type LobbyOptions, type Match, type QueueEntry, type SavedLobby, type Seatholder } from './types.ts';
 
 /**
@@ -85,7 +86,7 @@ export class Matchmaker {
     try {
       const onChain = await opts.chain.rating(season, address);
       if (onChain !== null) return onChain;
-    } catch (e) { console.error(`could not read the rating of ${address}; estimating it from refereed matches`, e); }
+    } catch (e) { console.error(`could not read the rating of ${address}; estimating it from refereed matches`, forLog(e)); }
     return this.localRating(season, address);
   }
 
@@ -149,7 +150,7 @@ export class Matchmaker {
       const seasons = new Map<Mode, number>();
       read.forEach((r, i) => {
         if (r.status === 'fulfilled') seasons.set(modes[i], r.value);
-        else console.error(`queue matching: could not read the ${modes[i]} season`, r.reason);
+        else console.error(`queue matching: could not read the ${modes[i]} season`, forLog(r.reason));
       });
       this.prune();
       const now = this.host.now();

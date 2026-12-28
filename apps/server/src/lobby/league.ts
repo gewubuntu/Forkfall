@@ -80,7 +80,7 @@ export class LeagueCharges {
     ops.started(m.id)
       .then((started) => (started ? ops.cancel(m.id) : null))
       .then((tx) => { if (tx) console.log(`league match ${m.id} cancelled on-chain, entry fees refunded (${tx})`); })
-      .catch((e) => console.error(`could not refund league match ${m.id}: ${(e as Error).message}`));
+      .catch((e) => console.error(`could not refund league match ${m.id}: ${publicError(e)}`));
   }
 
   /**

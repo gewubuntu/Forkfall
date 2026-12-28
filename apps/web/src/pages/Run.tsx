@@ -28,7 +28,7 @@ const OUTRO_MS = 1500;
 const RACE_KEY = 'ff.run.race';
 const savedRace = (): Race => { try { const r = localStorage.getItem(RACE_KEY) as Race; return RACES.includes(r) ? r : 'degens'; } catch { return 'degens'; } };
 
-/** The landing page's characters link here with the race they stand for. */
+/** The landing page's characters link here with the race they stand for: the first pick, not one that outlasts the player's own. */
 const askedRace = (): Race | undefined => { const r = new URLSearchParams(location.search).get('race') as Race; return RACES.includes(r) ? r : undefined; };
 
 /** /run: Fork Run, entirely in the browser (no wallet, server or chain). See packages/engine/src/run.ts for the rules. */
@@ -66,6 +66,7 @@ function Lobby({ open, onStart, onContinue, onGiveUp }: {
   open: SavedRun | null; onStart: (race: Race, day: string | null) => void; onContinue: () => void; onGiveUp: () => void;
 }) {
   const [race, setRace] = useState<Race>(() => open?.run.race ?? askedRace() ?? savedRace());
+  useEffect(() => { if (location.search) history.replaceState(history.state, '', location.pathname); }, []);
   const [asking, setAsking] = useState(false);
   const stats = loadStats();
   // A lobby left open overnight turns to the new day's run.

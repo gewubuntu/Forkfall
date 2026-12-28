@@ -3,7 +3,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { generatePrivateKey, nonceManager, privateKeyToAccount } from 'viem/accounts';
 import type { Address, Hex } from 'viem';
-import { ANVIL, BASE_SEPOLIA, Chain, DEFAULT_RPC, devVrfFulfiller, EXPLORER, giftDeliverer, humanAttestor, leagueOps, metricsChain, questRewarder, refereeSettler } from './chain.ts';
+import { ANVIL, BASE_SEPOLIA, Chain, DEFAULT_RPC, devVrfFulfiller, EXPLORER, forLog, giftDeliverer, humanAttestor, leagueOps, metricsChain, publicError, questRewarder, refereeSettler } from './chain.ts';
 import { Invites, invitesFile } from './invites.ts';
 import { Sealed, sealedFile } from './sealed.ts';
 import { Metrics, metricsFile } from './metrics.ts';
@@ -227,14 +227,14 @@ const settleLoop = async () => {
     const r = await lobby.settleDue();
     for (const id of r.settled) console.log(`referee settled ${id}`);
     for (const f of r.failed) console.warn(`referee could not settle ${f.matchId}: ${f.error}`);
-  } catch (e) { console.error('settle loop error', e); }
+  } catch (e) { console.error('settle loop error', forLog(e)); }
   setTimeout(settleLoop, Number(env.SETTLE_INTERVAL_MS || 5000));
 };
 if (settler) settleLoop();
 
 // Chain logs for the metrics (a few blocks behind the head is fine); a failed read retries on the next round.
 const metricsLoop = async () => {
-  try { await metrics.poll(); } catch (e) { console.error('metrics poll failed', (e as Error).message); }
+  try { await metrics.poll(); } catch (e) { console.error('metrics poll failed', publicError(e)); }
   setTimeout(metricsLoop, Number(env.METRICS_POLL_MS || 30_000));
 };
 if (metrics.onchain) metricsLoop();
@@ -245,7 +245,7 @@ const questLoop = async () => {
     for (const p of [...r.paid, ...r.failed]) lobby.bus?.user(p.address, 'quests');
     for (const p of r.paid) console.log(`quest reward paid to ${p.address}: ${p.scrap ? `${p.scrap} Scrap` : `${p.packs} pack`} (${p.ref}) ${p.tx ?? ''}`);
     for (const p of r.failed) console.warn(`quest reward for ${p.address} (${p.ref}) will retry: ${p.error}`);
-  } catch (e) { console.error('quest payout loop error', e); }
+  } catch (e) { console.error('quest payout loop error', forLog(e)); }
   setTimeout(questLoop, Number(env.QUEST_PAY_INTERVAL_MS || 5000));
 };
 if (quests.paysOnChain) questLoop();
@@ -257,7 +257,7 @@ const inviteLoop = async () => {
     for (const a of r.paid) console.log(`referral qualified: ${a}`);
     for (const g of r.delivered) { console.log(`challenge gift ${g.code} delivered to ${g.to} ${g.tx ?? ''}`); lobby.bus?.user(g.to!, 'quests'); }
     for (const g of r.failed) console.warn(`challenge gift ${g.code} for ${g.to} ${g.state === 'failed' ? 'failed' : 'will retry'}: ${g.error}`);
-  } catch (e) { console.error('invite loop error', e); }
+  } catch (e) { console.error('invite loop error', forLog(e)); }
   setTimeout(inviteLoop, Number(env.QUEST_PAY_INTERVAL_MS || 5000));
 };
 inviteLoop();

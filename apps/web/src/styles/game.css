@@ -6,7 +6,9 @@
 .hint { font-size: 13px; color: var(--muted); margin: 10px 0 0; }
 .hint.warn { color: var(--warn); }
 .badge.live { background: #0f2e1d; color: var(--ok); }
-.btn-danger-solid { background: #3a1018; border-color: #6b1d2c; color: #ffc2cc; }
+.btn-danger-solid { --edge: #a32c43; --face: #4a1420; background: #3a1018; border-color: #6b1d2c; color: #ffc2cc; }
+.btn-danger-solid.btn-lg { background: none; border-color: transparent; }
+.btn-danger-solid.btn-lg:hover:not(:disabled) { --edge: var(--danger); }
 .row-end { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; flex-wrap: wrap; }
 
 /* ─── Card ─────────────────────────────────────────── */
@@ -511,7 +513,7 @@
 .lesson-card { display: grid; grid-template-columns: 56px 1fr; gap: 14px; align-items: start; text-decoration: none; color: var(--text); position: relative;
   border: 1px solid var(--line); border-left: 3px solid var(--rc); transition: border-color .12s, transform .12s; }
 .lesson-card:hover { border-color: var(--rc); transform: translateY(-2px); }
-.lesson-card img { width: 56px; height: 56px; image-rendering: pixelated; background: var(--bg-2); border-radius: 10px; padding: 4px; }
+.lesson-card img { width: 56px; height: 56px; image-rendering: pixelated; background: var(--bg-2); border-radius: 10px; border: 4px solid var(--bg-2); }
 .lesson-card h2 { font-size: 17px; margin: 2px 0 4px; }
 .lesson-card p { margin: 0 0 6px; font-size: 14px; }
 .lesson-n { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--rc); font-weight: 600; }
@@ -668,7 +670,7 @@
 .compact .clock-bank { display: none; }
 .compact .tb-right { margin-left: 0; width: auto; flex: none; }
 .compact .end-turn { flex: none; min-width: 108px; min-height: 44px; padding: 0 14px; }
-.compact .end-turn.confirm { background: linear-gradient(90deg, #f5b84a, #ff9f2e); }
+.compact .end-turn.confirm.btn-primary { --face: linear-gradient(90deg, #f5b84a, #ff9f2e); }
 .compact .hint-inline { position: absolute; left: 8px; right: 8px; top: calc(100% + 6px); z-index: 6; pointer-events: none;
   white-space: normal; text-align: center; font-size: 13px; padding: 6px 10px; border-radius: 10px;
   background: rgba(42, 33, 8, .95); border: 1px solid #6b5420; opacity: 0; transition: opacity .15s; }

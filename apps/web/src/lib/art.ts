@@ -51,7 +51,10 @@ const SPRITE = 32;
 /** An empty picture with a sprite's proportions: the art is painted behind it. */
 const EMPTY = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${SPRITE} ${SPRITE}'/%3E`;
 
-/** Props for an `<img>` showing a card's art at whatever size its styles give it: `<img {...sprite(8)} alt="" />`. */
+/**
+ * Props for an `<img>` showing a card's art at whatever size its styles give it: `<img {...sprite(8)} alt="" />`. The art
+ * is a background, which runs under padding: give a tile its margin with a border in the tile's colour.
+ */
 export function sprite(cardId: number, style?: CSSProperties): { src: string; style?: CSSProperties } {
   const poncho = PONCHO_WEB[cardId];
   if (poncho) return { src: poncho, style };

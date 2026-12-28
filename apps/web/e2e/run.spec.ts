@@ -149,3 +149,20 @@ test.describe('phone', () => {
     await expect(target.locator('.gc-forecast')).toContainText('you lose it');
   });
 });
+
+test.describe('buttons that must not look like the others', () => {
+  const { defaultBrowserType: _, ...pixel } = devices['Pixel 7'];
+  test.use(pixel);
+  test('"Tap again to end" is orange, and ending a run for good is red', async ({ page }) => {
+    // Block buttons are painted by their pseudo-elements, so a plain background on a variant would be hidden behind them.
+    const face = (name: RegExp, part: '::before' | '::after') => page.getByRole('button', { name }).evaluate((e, p) => { const s = getComputedStyle(e, p); return `${s.backgroundImage} ${s.backgroundColor}`; }, part);
+    await page.goto('/run');
+    await page.evaluate((s) => localStorage.setItem('ff.run.v1', JSON.stringify(s)), crowdedRun());
+    await page.reload();
+    await page.getByRole('button', { name: 'Give up' }).tap();
+    expect(await face(/^End it at/, '::after')).toContain('rgb(74, 20, 32)');
+    await page.getByRole('button', { name: 'Continue run' }).tap();
+    await page.getByRole('button', { name: 'End turn' }).tap();
+    expect(await face(/^Tap again to end/, '::before')).toContain('rgb(245, 184, 74)');
+  });
+});

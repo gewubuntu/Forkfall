@@ -27,6 +27,8 @@ export { CHALLENGE_REVEAL_MS, CHALLENGE_TTL_MS, MAX_INCOMING_CHALLENGES, MAX_OPE
 /** A charged league match still unsettled this long after it ended is cancelled and its fees refunded. */
 export const LEAGUE_SETTLE_TIMEOUT_MS = 6 * 60 * 60_000;
 
+const isBytes32 = (x: unknown): x is Hex => typeof x === 'string' && /^0x[0-9a-fA-F]{64}$/.test(x);
+
 /**
  * The referee. Runs the one rules engine, verifies each EIP-712-signed move against the
  * log hash chain, enforces the shared 45s + 60s-bank timer, and assembles the settlement.
@@ -82,6 +84,7 @@ export class Lobby {
   private async resolveDeck(address: Address, mode: Mode, race: Race, deck?: number[], deckId?: Hex) {
     const ranked = mode !== 'casual';
     if (!RACES.includes(race)) throw new ApiError(400, 'unknown race');
+    if (deckId && !isBytes32(deckId)) throw new ApiError(400, 'deckId must be 32 bytes in hex (0x…)');
     if (deckId && this.opts.chain.online) {
       const d = await this.opts.chain.deck(deckId, address, ranked);
       if (!d) throw new ApiError(400, 'deck not registered to you, no longer owned, or not ranked-legal');
@@ -131,6 +134,7 @@ export class Lobby {
     if (!/^0x[0-9a-fA-F]{64}$/.test(body.seedCommit ?? '')) throw new ApiError(400, 'seedCommit (bytes32) required');
     const { deck } = await this.resolveDeck(address, 'casual', body.race, body.deck);
     const botRace = body.botRace ?? RACES[Math.floor(Math.random() * 4)];
+    if (!RACES.includes(botRace)) throw new ApiError(400, 'unknown botRace');
     const seedShare = randomHex32() as Hex;
     const deckSalt = randomHex32() as Hex;
     const botSeat: Seatholder = {
@@ -173,6 +177,7 @@ export class Lobby {
     if (seat === null) throw new ApiError(403, 'not a player in this match');
     if (m.phase !== 'reveal') throw new ApiError(409, 'already revealed');
     const p = m.players[seat];
+    if (!isBytes32(seedShare)) throw new ApiError(400, 'seedShare must be 32 bytes in hex (0x…)');
     if (commitSeed(seedShare) !== p.seedCommit) throw new ApiError(400, 'seed share does not match commitment');
     if (!/^0x[0-9a-fA-F]{2,64}$/.test(deckSalt ?? '')) throw new ApiError(400, 'deckSalt must be hex');
     p.seedShare = seedShare;

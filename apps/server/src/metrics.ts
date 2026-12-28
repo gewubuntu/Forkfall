@@ -29,6 +29,8 @@ const CHUNK = 2000;
 const CHUNKS_PER_POLL = 5;
 /** With small chunks, still read at least this many blocks per poll: Base makes about 15 blocks every 30 s poll. */
 const MIN_BLOCKS_PER_POLL = 200;
+/** Up to here a whole range is at most a minute or two of blocks (Base: one every 2 s). */
+const SMALL_RANGE = 50;
 
 interface Counts { matches: number; packs: number; crafts: number }
 const zero = (): Counts => ({ matches: 0, packs: 0, crafts: 0 });
@@ -191,7 +193,7 @@ export class Metrics {
         if (from > safe) break;
         const to = Math.min(safe, from + chunk - 1);
         // A plan with a small range pays per read, not per block: wait until a whole range is there.
-        if (want >= 1 && to - from + 1 < chunk) break;
+        if (chunk <= SMALL_RANGE && to - from + 1 < chunk) break;
         const events = await chain.events(from, to);
         this.applyEvents(events);
         this.data.cursor = to; // counted and advanced together, saved together

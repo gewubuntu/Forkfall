@@ -8,6 +8,7 @@ import { Chain, metricsChain, publicError, revertReason, type AddressBook, type 
 import { createApi } from '../src/http.ts';
 import { Lobby } from '../src/lobby.ts';
 import { Profiles } from '../src/profiles.ts';
+import type { Quests } from '../src/quests.ts';
 import { remember } from '../src/remember.ts';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -46,11 +47,11 @@ beforeEach(() => {
   return () => { vi.restoreAllMocks(); vi.useRealTimers(); };
 });
 
-async function start(settler?: RefereeSettler) {
+async function start(settler?: RefereeSettler, quests?: Quests) {
   const chain = new Chain(book, rpcUrl);
   const profiles = new Profiles(join(mkdtempSync(join(tmpdir(), 'forkfall-profiles-')), 'p.json'), (a) => chain.ownedCounts(a));
   const lobby = new Lobby({ chain, house: privateKeyToAccount(generatePrivateKey()), settler });
-  const { server } = createApi(lobby, { ratePerSec: 10_000, profiles });
+  const { server } = createApi(lobby, { ratePerSec: 10_000, profiles, quests });
   servers.push(server);
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const port = (server.address() as AddressInfo).port;
@@ -81,6 +82,11 @@ describe('when the RPC is down', () => {
       expect(r.status, `${r.url} ${text}`).toBe(503);
       expect(text).toContain('can’t reach the blockchain');
     }
+    // The log says what happened, without the key either.
+    const log = vi.mocked(console.error).mock.calls.map((c) => c.map((x) => (x instanceof Error ? x.message : String(x))).join(' ')).join('\n');
+    expect(log).toContain('GET /v1/config failed:');
+    expect(log).toContain('Monthly capacity limit exceeded');
+    expect(log).not.toContain(SECRET);
   });
 
   it('keeps showing the season it knew, and picks up a new one once the RPC is back', async () => {
@@ -97,6 +103,14 @@ describe('when the RPC is down', () => {
     vi.setSystemTime(Date.now() + 120_000);
     await config();
     await vi.waitFor(async () => expect(await config()).toBe(5));
+  });
+
+  it('waits for the season when nobody asked for hours', async () => {
+    const { chain, url } = await start();
+    await chain.season();
+    rpc.season = 5;
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 8 * 3600_000 });
+    expect(await (await fetch(`${url}/v1/config`)).json()).toMatchObject({ season: 5 });
   });
 
   it('reads the season once for any number of page loads', async () => {
@@ -157,6 +171,41 @@ describe('requests that must not take the referee down', () => {
   });
 });
 
+describe('requests an agent gets wrong', () => {
+  it('are answered with what is wrong, not "try again" or a server error', async () => {
+    const { url } = await start();
+    vi.spyOn(Chain.prototype, 'isAgent').mockResolvedValue(false);
+    const a = privateKeyToAccount(generatePrivateKey());
+    const message = await ask(url, a.address);
+    const { token } = await (await login(url, { address: a.address, message, signature: await a.signMessage({ message }) })).json() as { token: string };
+    const seedCommit = '0x' + '22'.repeat(32);
+    const send = (path: string, body: unknown) => fetch(`${url}/v1${path}`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    for (const [path, body, says] of [
+      ...['0x12', 'abc', 5].map((deckId) => ['/queue', { mode: 'casual', race: 'agents', seedCommit, deckId }, /deckId must be 32 bytes/] as const),
+      ['/challenges', { race: 'agents', seedCommit, deckId: '0x1' }, /deckId must be 32 bytes/],
+      ['/practice', { race: 'agents', seedCommit, botRace: 'poncho' }, /unknown botRace/],
+      ['/queue', null, /must be a JSON object/],
+      ['/auth/session', null, /must be a JSON object/],
+    ] as const) {
+      const r = await send(path, body);
+      const { error } = await r.json() as { error: string };
+      expect([r.status, error], `${path} ${JSON.stringify(body)}`).toEqual([400, expect.stringMatching(says)]);
+    }
+  });
+
+  it('includes a seed share that is no hex string', async () => {
+    const { url } = await start();
+    vi.spyOn(Chain.prototype, 'isAgent').mockResolvedValue(false);
+    const [a, b] = [0, 1].map(() => new ForkfallClient(url, privateKeyToAccount(generatePrivateKey())));
+    await a.connect(); await b.connect();
+    await a.queue({ mode: 'casual', race: 'agents' });
+    const id = (await b.queue({ mode: 'casual', race: 'degens' })).matchId!;
+    const token = (a as unknown as { token: string }).token;
+    const r = await fetch(`${url}/v1/matches/${id}/reveal`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ seedShare: 5, deckSalt: '0x11' }) });
+    expect([r.status, await r.json()]).toEqual([400, { error: expect.stringContaining('seedShare must be 32 bytes') }]);
+  });
+});
+
 describe('logging in with a signature', () => {
   it('still works when someone else asks for a nonce with your address in between', async () => {
     const { url } = await start();
@@ -182,6 +231,25 @@ describe('logging in with a signature', () => {
 });
 
 describe('chain reads', () => {
+  it('asks whether you can be paid until the answer is yes, and never for somebody else’s quests', async () => {
+    let answer: boolean | null = null; const asked: string[] = [];
+    const quests = { eligibleFor: async (a: string) => { asked.push(a); return answer; }, status: () => ({}), releaseHeld: () => {} } as unknown as Quests;
+    const { url } = await start(undefined, quests);
+    const me = privateKeyToAccount(generatePrivateKey());
+    const message = await ask(url, me.address);
+    const { token } = await (await login(url, { address: me.address, message, signature: await me.signMessage({ message }) })).json() as { token: string };
+    const mine = async () => (await (await fetch(`${url}/v1/quests`, { headers: { authorization: `Bearer ${token}` } })).json() as { eligible?: boolean | null }).eligible;
+    expect(await mine()).toBeNull(); // the read failed
+    answer = false;
+    expect(await mine()).toBe(false);
+    answer = true; // registered as an agent since
+    expect(await mine()).toBe(true);
+    expect(await mine()).toBe(true);
+    expect(asked).toHaveLength(3);
+    expect(await (await fetch(`${url}/v1/quests?address=${addr(9)}`)).json()).toEqual({});
+    expect(asked).toHaveLength(3);
+  });
+
   it('fetches packs and crafts with one log read', async () => {
     const pack = parseAbiItem('event PackOpened(uint256 indexed packId, address indexed owner, uint256[5] cardIds)');
     const craft = parseAbiItem('event Crafted(address indexed player, uint256 indexed id, uint256 scrapSpent)');
@@ -195,21 +263,22 @@ describe('chain reads', () => {
     expect(rpc.calls.filter((m) => m === 'eth_getLogs')).toHaveLength(1);
   });
 
-  it('remembers an answer for a while, shares a read in progress, and forgets failures and the oldest keys', async () => {
+  it('remembers an answer for a while, shares a read in progress, and forgets failures, unwanted answers and the oldest keys', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: 0 });
     let fail = false; const asked: string[] = [];
-    const get = remember(async (k) => { asked.push(k); if (fail) throw new Error('down'); return k + asked.length; }, 1000, 2);
+    const get = remember(async (k) => { asked.push(k); if (fail) throw new Error('down'); return k + asked.length; }, 1000, { max: 2, keep: (v) => v !== 'a3' });
     expect(await Promise.all([get('a'), get('a')])).toEqual(['a1', 'a1']);
     vi.setSystemTime(999);
     expect(await get('a')).toBe('a1');
     vi.setSystemTime(1000);
     expect(await get('a')).toBe('a2');
-    get.forget('a');
-    expect(await get('a')).toBe('a3');
+    vi.setSystemTime(2000);
+    expect(await get('a')).toBe('a3'); // turned down by keep
+    expect(await get('a')).toBe('a4');
     fail = true;
     await expect(get('b')).rejects.toThrow('down');
     fail = false;
-    expect(await get('b')).toBe('b5');
+    expect(await get('b')).toBe('b6');
     await get('c'); // room for two: 'a' goes
     asked.length = 0;
     await get('b'); await get('c'); await get('a');

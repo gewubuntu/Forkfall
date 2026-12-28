@@ -107,22 +107,23 @@ button { font: inherit; color: inherit; }
 .btn:disabled { opacity: .5; cursor: default; }
 /* Main actions are blocks on the art's pixel grid. The first one is white and stands on both chains' colours (the
    logo's stem). The shape is drawn behind the label, so focus rings aren't clipped with it. */
-.btn-primary, .btn-lg { --px: 3px; position: relative; isolation: isolate; border-color: transparent; background: none; border-radius: 0; }
+.btn-primary, .btn-lg { --px: 3px; --edge: #3d4a70; --face: #141a2b; position: relative; isolation: isolate; border-color: transparent; background: none; border-radius: 0; }
 .btn-primary::before, .btn-lg::before, .btn-lg:not(.btn-primary)::after {
-  content: ''; position: absolute; inset: -1px; z-index: -1; background: #3d4a70;
+  content: ''; position: absolute; inset: -1px; z-index: -1; background: var(--edge);
   clip-path: polygon(var(--px) 0, calc(100% - var(--px)) 0, calc(100% - var(--px)) var(--px), 100% var(--px), 100% calc(100% - var(--px)), calc(100% - var(--px)) calc(100% - var(--px)), calc(100% - var(--px)) 100%, var(--px) 100%, var(--px) calc(100% - var(--px)), 0 calc(100% - var(--px)), 0 var(--px), var(--px) var(--px));
 }
-.btn-primary { color: #0a0f1e; font-weight: 700; padding-bottom: calc(10px + var(--px)); }
-.btn-primary::before { background: linear-gradient(#fff, #e6eeff) 0 0 / 100% calc(100% - var(--px)) no-repeat, linear-gradient(90deg, var(--base) 50%, var(--rh) 50%); }
-.btn-primary:hover:not(:disabled), .btn-lg:hover:not(:disabled) { border-color: transparent; }
-.btn-primary:hover:not(:disabled)::before { background: linear-gradient(#fff, #fff) 0 0 / 100% calc(100% - var(--px)) no-repeat, linear-gradient(90deg, var(--base-2) 50%, var(--rh-2) 50%); }
+.btn-lg:not(.btn-primary)::after { inset: 1px; background: var(--face); }
+.btn-lg:hover:not(:disabled) { --edge: #7b8bbd; border-color: transparent; }
+/* --face is a gradient here: the button's colour. Set it, not background, to recolour one (.end-turn.confirm). */
+.btn-primary { --face: linear-gradient(#fff, #e6eeff); --stand: linear-gradient(90deg, var(--base) 50%, var(--rh) 50%); color: #0a0f1e; font-weight: 700; padding-bottom: calc(10px + var(--px)); }
+.btn-primary::before { background: var(--face) 0 0 / 100% calc(100% - var(--px)) no-repeat, var(--stand); }
+.btn-primary:hover:not(:disabled) { --face: linear-gradient(#fff, #fff); --stand: linear-gradient(90deg, var(--base-2) 50%, var(--rh-2) 50%); border-color: transparent; }
 .btn-primary:active:not(:disabled) { transform: translateY(2px); }
 .btn-lg { --px: 4px; padding: 16px 26px; font-size: 16px; }
 .btn-lg.btn-primary { padding-bottom: calc(16px + var(--px)); }
-.btn-lg:not(.btn-primary)::after { inset: 1px; background: #141a2b; }
-.btn-lg:not(.btn-primary):hover:not(:disabled)::before { background: #7b8bbd; }
 .btn-sm { padding: 6px 12px; font-size: 13px; }
-.btn-ghost { background: transparent; border-color: transparent; color: var(--muted); }
+.btn-ghost { --edge: transparent; --face: transparent; background: transparent; border-color: transparent; color: var(--muted); }
+.btn-ghost.btn-lg:hover:not(:disabled) { --edge: var(--line-2); --face: var(--bg); }
 .btn-ghost:hover:not(:disabled) { color: var(--text); border-color: var(--line-2); }
 .btn-danger { color: var(--danger); }
 .btn-block { width: 100%; }

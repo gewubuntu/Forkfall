@@ -13,7 +13,7 @@
 .starter { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: var(--r); background: var(--panel);
   border: 1px solid var(--line); border-left: 3px solid var(--rc); }
 .starter.done { background: color-mix(in srgb, var(--rc) 6%, var(--panel)); }
-.starter img { width: 48px; height: 48px; image-rendering: pixelated; border-radius: 9px; background: var(--bg-2); padding: 4px; flex: none; }
+.starter img { width: 48px; height: 48px; image-rendering: pixelated; border-radius: 9px; background: var(--bg-2); border: 4px solid var(--bg-2); flex: none; }
 .st-text { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .st-text b { font-family: var(--font-pixel); font-size: 18px; color: var(--rc); }
 .st-text small { color: var(--muted); font-size: 12.5px; }

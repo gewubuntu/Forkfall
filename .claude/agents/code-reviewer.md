@@ -45,3 +45,6 @@ When the diff fixes a bug that reached main and review should have caught, add a
 - A mock throwing what real code never throws: the test passed for the wrong reason (#45).
 - Retries around retries: total wait past a caller's timeout, e.g. MCP's 60 s (#53).
 - `position: fixed` under `backdrop-filter`/`transform`, which becomes the containing block (#63).
+- viem's `e.message` in a response, snapshot or saved file: it quotes the RPC URL and key (#79).
+- Code in an async request handler outside its `try`: one odd request ends the process ("GET //").
+- A lazy page over a prerendered first paint: React's first commit is the fallback, so the picture flashes away (#80).

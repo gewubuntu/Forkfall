@@ -7,7 +7,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { getAddress, isAddress, verifyMessage, type Address, type Hex } from 'viem';
 import { ApiError, type Lobby } from './lobby.ts';
 import { verifySessionLogin } from './auth.ts';
-import { EXPLORER, isChainError, publicError, type AddressBook } from './chain.ts';
+import { EXPLORER, forLog, isChainError, publicError, type AddressBook } from './chain.ts';
 import { remember } from './remember.ts';
 import type { HumanVerification } from './humans.ts';
 import type { Rewards } from './rewards.ts';
@@ -94,7 +94,8 @@ export function createApi(lobby: Lobby, opts: { staticDir?: string; ratePerSec?:
     return n;
   };
   // Chain data that every open page keeps asking for. Payouts and rated matches read the chain itself.
-  const eligible = remember((a) => opts.quests?.eligibleFor(a) ?? Promise.resolve(null), 60_000);
+  // Only a yes is worth keeping: a no ends when the player verifies, and null means the read failed.
+  const eligible = remember((a) => opts.quests?.eligibleFor(a) ?? Promise.resolve(null), 60_000, { keep: (v) => v === true });
   const leagueInfo = remember(() => lobby.opts.league!.info(), 15_000);
 
   const handler = async (req: IncomingMessage, res: ServerResponse) => {
@@ -121,7 +122,7 @@ export function createApi(lobby: Lobby, opts: { staticDir?: string; ratePerSec?:
       send(res, 200, out);
     } catch (e) {
       if (e instanceof ApiError) { send(res, e.status, { error: e.message }); return; }
-      console.error(e);
+      console.error(`${req.method} ${req.url} failed:`, forLog(e));
       if (isChainError(e)) send(res, 503, { error: 'The game server can’t reach the blockchain right now. Try again in a minute.' });
       else send(res, 500, { error: 'Something went wrong on the game server.' });
     }
@@ -249,10 +250,7 @@ export function createApi(lobby: Lobby, opts: { staticDir?: string; ratePerSec?:
       }
       case 'POST /human/verify': {
         if (!opts.humans) throw new ApiError(404, 'human verification is not enabled on this server');
-        const who = need(session).address;
-        const out = await opts.humans.verify(who, String(body.method ?? ''), body);
-        eligible.forget(who.toLowerCase());
-        return out;
+        return opts.humans.verify(need(session).address, String(body.method ?? ''), body);
       }
       case 'GET /league': {
         // Agent League: week, entry fee, split, current pot and standings (and your balance with ?address=).
@@ -414,7 +412,10 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
     chunks.push(c as Buffer);
   }
   if (!chunks.length) return {};
-  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new ApiError(400, 'invalid JSON'); }
+  let body: unknown;
+  try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new ApiError(400, 'invalid JSON'); }
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) throw new ApiError(400, 'the body must be a JSON object');
+  return body;
 }
 
 const MIME: Record<string, string> = {
@@ -427,15 +428,15 @@ const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.svg', '.json', '.wasm', 
 /** Each file read and compressed once per build (keyed by mtime), not on every request. */
 const staticCache = new Map<string, { mtime: number; raw: Buffer; br?: Buffer; gzip?: Buffer }>();
 
+const loginMessage = (address: Address, nonce: string) => `Forkfall login\naddress: ${address}\nnonce: ${nonce}`;
+/** A module said no to the request (its message is for the player), unless it was the chain that failed. */
+const refused = (e: unknown) => (isChainError(e) ? e : new ApiError(400, publicError(e)));
+
 /**
  * The web app (apps/web/dist). Hashed build output under /assets/ is cached for a year; everything else (index.html
  * and the SPA fallback) is revalidated. Text is sent brotli- or gzip-compressed when the client accepts it, so a phone
  * on 4G downloads a fraction of the bytes even without a compressing proxy in front.
  */
-const loginMessage = (address: Address, nonce: string) => `Forkfall login\naddress: ${address}\nnonce: ${nonce}`;
-/** A module said no to the request (its message is for the player), unless it was the chain that failed. */
-const refused = (e: unknown) => (isChainError(e) ? e : new ApiError(400, publicError(e)));
-
 function serveStatic(req: IncomingMessage, path: string, res: ServerResponse, dir?: string) {
   if (!dir) throw new ApiError(404, 'not found');
   const rel = normalize(path).replace(/^(\.\.[/\\])+/, '');

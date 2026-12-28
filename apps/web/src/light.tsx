@@ -20,7 +20,8 @@ import { captureRef } from './lib/invite.ts';
  * needs no server once it's open. Following a link to anything else loads the full app.
  */
 
-const Landing = lazy(() => import('./pages/Landing.tsx').then((m) => ({ default: m.Landing })));
+const LandingLater = lazy(() => import('./pages/Landing.tsx').then((m) => ({ default: m.Landing })));
+let LandingNow: typeof import('./pages/Landing.tsx').Landing | undefined;
 const Learn = lazy(() => import('./pages/Learn.tsx').then((m) => ({ default: m.Learn })));
 const Run = lazy(() => import('./pages/Run.tsx').then((m) => ({ default: m.Run })));
 const Puzzle = lazy(() => import('./pages/Puzzle.tsx').then((m) => ({ default: m.Puzzle })));
@@ -49,6 +50,7 @@ function LightShell() {
   useLayoutEffect(() => { document.documentElement.classList.toggle('in-match', lesson); }, [lesson]);
   const connect = () => location.assign(CONNECT_URL);
   const landing = path === '/' && !knowsWallet();
+  const Landing = LandingNow ?? LandingLater;
   return (
     <>
       <TestnetBanner />
@@ -74,6 +76,9 @@ function LightShell() {
 
 if (needsFullApp()) await import('./main.tsx');
 else {
+  // The landing page's hero is in the HTML already (landingFirstPaint in vite.config.ts): wait for its code here, so
+  // React takes over from the same picture. A lazy page would show a spinner in between.
+  if (location.pathname === '/') LandingNow = (await import('./pages/Landing.tsx')).Landing;
   captureRef();
   createRoot(document.getElementById('root')!).render(<StrictMode><BrowserRouter><LightShell /></BrowserRouter></StrictMode>);
 }
