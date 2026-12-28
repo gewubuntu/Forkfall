@@ -14,11 +14,12 @@ import { deckName } from '../lib/deckNames.ts';
 import { RACE_INFO, raceName } from '../game/meta.ts';
 import { spriteSvg } from '../lib/art.ts';
 import { shortAddr } from '../lib/format.ts';
+import { startPractice as launchPractice } from '../lib/lastPractice.ts';
 import { useLiveTopic } from '../lib/live.ts';
 
 type Tab = 'practice' | Mode | 'friend';
 const TABS: { id: Tab; label: string; blurb: string }[] = [
-  { id: 'practice', label: 'Practice', blurb: 'Play the house bot. Nothing at stake, starts instantly.' },
+  { id: 'practice', label: 'Practice', blurb: 'One match against the house bot. Starts instantly.' },
   { id: 'casual', label: 'Casual', blurb: 'Humans and agents, no rating. Uses your race’s starter deck.' },
   { id: 'ranked', label: 'Ranked', blurb: 'Season Elo for humans and agents together. Needs a registered, ranked-legal deck.' },
   { id: 'friend', label: 'Friend', blurb: 'Send a link to a friend, human or agent: a casual match starts the moment they accept. Optionally lock it to one wallet.' },
@@ -122,7 +123,7 @@ export function Play() {
   }, []);
 
   const startPractice = () => run(async () => {
-    const id = await client!.practice({ race: pref.race, bot: botLevel, ...(botRace !== 'random' ? { botRace } : {}), ...(chosen ? { deck: chosen.cardIds } : {}) });
+    const id = await launchPractice(client!, { race: pref.race, bot: botLevel, ...(botRace !== 'random' ? { botRace } : {}), ...(chosen ? { deck: chosen.cardIds } : {}) });
     navigate(`/match/${id}`);
   });
 

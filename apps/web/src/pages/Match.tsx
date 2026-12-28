@@ -1,7 +1,4 @@
-import {
-  card, PREDICTION_LABELS, PREDICTION_TIERS,
-  type Action, type GameEvent, type PredictionCondition, type Race, type UnitState,
-} from '@forkfall/engine';
+import { card, type GameEvent, type Race } from '@forkfall/engine';
 import { matchSettlementAbi, type MatchSnapshot } from '@forkfall/sdk';
 import { useReadContract } from 'wagmi';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -12,27 +9,24 @@ import { friendlyError } from '../chain/errors.ts';
 import { useHub } from '../chain/useHub.ts';
 import { useSeasonStats, useSettled, useSettleMatch, type SettledQuery } from '../chain/useSettlement.ts';
 import { GameCard } from '../components/GameCard.tsx';
-import { CardZoom } from '../components/CardZoom.tsx';
+import { MuteButton } from '../components/MuteButton.tsx';
 import { PassPanel } from '../components/PassPanel.tsx';
 import { QuestPanel } from '../components/QuestPanel.tsx';
 import { ChallengeWaiting } from '../components/Challenges.tsx';
 import { useQueryClient } from '@tanstack/react-query';
 import { RACE_INFO, raceName } from '../game/meta.ts';
 import { FxLayer } from '../game/FxLayer.tsx';
-import { useBoardGestures, type DragSource, type DropTarget } from '../game/gestures.ts';
+import { Arena } from '../game/Arena.tsx';
+import { useBoardPlay } from '../game/useBoardPlay.ts';
 import { summarize, useCountUp } from '../game/summary.ts';
 import { useMatch } from '../game/useMatch.ts';
-import { isMuted, setMuted } from '../lib/sfx.ts';
 import { spriteSvg } from '../lib/art.ts';
 import { inTime, shortAddr } from '../lib/format.ts';
+import { practiceOpts, startPractice, type PracticeOpts } from '../lib/lastPractice.ts';
 import { useLiveTopic } from '../lib/live.ts';
-import { COMPACT_QUERY, useMedia, useTouch } from '../lib/useMedia.ts';
+import { COMPACT_QUERY, useMedia } from '../lib/useMedia.ts';
 import { useReturnedWhilePending } from '../lib/useWalletReturn.ts';
-import { Dialog, Log, Preview, Side } from '../game/Board.tsx';
-
-type PlayAction = Extract<Action, { type: 'play' }>;
-type Selection = { kind: 'hand' | 'unit'; uid: number } | null;
-type Modal = { kind: 'ape' | 'prediction'; uid: number; ape?: boolean } | { kind: 'concede' } | null;
+import { Dialog, Log, Preview } from '../game/Board.tsx';
 
 /** Keyed by match id, so moving from one match to the next (a rematch) starts from fresh state. */
 export function Match() {
@@ -45,45 +39,22 @@ function MatchView() {
   const matchId = id as Hex;
   const { client } = useAuth();
   const m = useMatch(client, matchId);
-  const [selected, setSelected] = useState<Selection>(null);
-  const [modal, setModal] = useState<Modal>(null);
+  const [conceding, setConceding] = useState(false);
   const [preview, setPreview] = useState<number | null>(null);
-  const [hint, setHint] = useState<string | null>(null);
   const skew = useRef(0);
-  /** Whether the pending play of a hand card uses Ape (chosen in the Ape dialog). */
-  const apeChoice = useRef(new Map<number, boolean>());
   const [resultOpen, setResultOpen] = useState(true);
-  const [zoom, setZoom] = useState<number | null>(null);
   const arenaRef = useRef<HTMLDivElement>(null);
-  const touch = useTouch();
   const compact = useMedia(COMPACT_QUERY);
   const [logOpen, setLogOpen] = useState(false);
-  /** Drag handlers for this render's board (the gesture hook is set up once, before the loading screens return). */
-  const drag = useRef<{ canDrag: (s: DragSource) => boolean; start: (s: DragSource) => void; drop: (s: DragSource, t: DropTarget) => void }>(null);
-  useBoardGestures(arenaRef, {
-    onZoom: setZoom,
-    canDrag: (src) => drag.current?.canDrag(src) ?? false,
-    onDragStart: (src) => drag.current?.start(src),
-    onDrop: (src, t) => drag.current?.drop(src, t),
-  });
 
   const s = m.snap;
   if (s?.now) skew.current = s.now - Date.now();
-
-  // Clear stale selections whenever the turn or legal moves change.
-  const legalKey = s ? `${s.seq}` : '';
-  useEffect(() => { setSelected(null); setHint(null); }, [legalKey]);
-
-  const send = useCallback(async (a: Action) => {
-    setSelected(null); setHint(null); setModal(null);
-    await m.send(a);
-  }, [m]);
+  const legal = s?.legalActions ?? [];
+  const myTurn = !!s?.view && s.phase === 'active' && s.seat !== null && s.view.active === s.seat;
+  const play = useBoardPlay({ view: s?.view ?? null, legal, seat: s?.seat ?? null, myTurn, turnKey: s ? `${s.seq}` : '', send: m.send, arena: arenaRef });
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement)?.closest('input, select, textarea')) return;
-      if (e.key === 'Escape') { setSelected(null); setModal(null); setHint(null); }
-    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setConceding(false); };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, []);
@@ -113,187 +84,21 @@ function MatchView() {
 
   const v = s.view;
   const seat = s.seat;
-  const me = (seat ?? 0) as 0 | 1;
-  const op = (me === 0 ? 1 : 0) as 0 | 1;
   const races: [Race, Race] = [v.players[0].race, v.players[1].race];
-  const myTurn = s.phase === 'active' && seat !== null && v.active === seat;
-  const legal = s.legalActions;
-  const sel = selected;
-
-  const selActs = sel
-    ? legal.filter((a) => (sel.kind === 'hand' ? a.type === 'play' && a.uid === sel.uid && !!a.ape === pendingApe(sel.uid) : a.type === 'attack' && a.attacker === sel.uid))
-    : [];
-  const targets = new Set(selActs.map((a) => (a.type === 'play' || a.type === 'attack' ? a.target : undefined)).filter((t) => t !== undefined));
-  const readyUnits = new Set(myTurn ? legal.filter((a) => a.type === 'attack').map((a) => (a as { attacker: number }).attacker) : []);
-  const playableHand = new Set(myTurn ? legal.filter((a) => a.type === 'play').map((a) => (a as PlayAction).uid) : []);
-
-  function pendingApe(uid: number) { return apeChoice.current.get(uid) ?? false; }
-
-  function clickHand(uid: number) {
-    if (!myTurn) { setHint('Wait for your turn.'); return; }
-    const plays = legal.filter((a): a is PlayAction => a.type === 'play' && a.uid === uid);
-    if (!plays.length) { setHint('Not enough Gas, no space, or no valid target.'); return; }
-    const armed = sel?.kind === 'hand' && sel.uid === uid;
-    // Touch: the first tap only picks the card up (details + targets show); a second tap or Play commits it.
-    if (touch && !armed) { setSelected({ kind: 'hand', uid }); setHint(null); return; }
-    if (armed && !touch) { setSelected(null); setHint(null); return; }
-    commitHand(uid);
-  }
-
-  function commitHand(uid: number) {
-    const plays = legal.filter((a): a is PlayAction => a.type === 'play' && a.uid === uid);
-    if (!plays.length) { setHint('Not enough Gas, no space, or no valid target.'); return; }
-    const hasApe = plays.some((a) => a.ape);
-    const hasNormal = plays.some((a) => !a.ape);
-    if (hasApe && hasNormal) { setModal({ kind: 'ape', uid }); return; }
-    continuePlay(uid, hasApe && !hasNormal);
-  }
-
-  function continuePlay(uid: number, ape: boolean) {
-    apeChoice.current.set(uid, ape);
-    const plays = legal.filter((a): a is PlayAction => a.type === 'play' && a.uid === uid && !!a.ape === ape);
-    if (plays.some((a) => a.condition)) { setModal({ kind: 'prediction', uid, ape }); return; }
-    const targeted = plays.filter((a) => a.target !== undefined);
-    if (targeted.length && !plays.some((a) => a.target === undefined)) {
-      setModal(null);
-      setSelected({ kind: 'hand', uid });
-      const c = card(v.hand.find((h) => h.uid === uid)!.cardId);
-      setHint(`Choose a target for ${c.name}.${touch ? '' : ' Esc to cancel.'}`);
-      return;
-    }
-    send(plays.find((a) => a.target === undefined) ?? plays[0]);
-  }
-
-  function clickUnit(uid: number, owner: 0 | 1) {
-    if (sel && targets.has(uid)) {
-      const a = sel.kind === 'hand'
-        ? legal.find((x) => x.type === 'play' && x.uid === sel.uid && x.target === uid && !!x.ape === pendingApe(sel.uid))
-        : legal.find((x) => x.type === 'attack' && x.attacker === sel.uid && x.target === uid);
-      if (a) { send(a); return; }
-    }
-    if (owner === seat && readyUnits.has(uid)) {
-      if (sel?.kind === 'unit' && sel.uid === uid) { setSelected(null); setHint(null); return; }
-      setSelected({ kind: 'unit', uid });
-      setHint('Choose a target: an enemy unit or the enemy Treasury. Guard units must be hit first.');
-      return;
-    }
-    if (owner === seat && myTurn) {
-      const u = v.players[me].board.find((x) => x.uid === uid);
-      if (u && u.attacksThisTurn > 0) setHint('That unit already attacked this turn.');
-      else if (u && u.summonedTurn === v.turn && !u.keywords.includes('rush')) setHint('Units can’t attack the turn they’re played (unless Rush).');
-    }
-  }
-
-  function clickTreasury(owner: 0 | 1) {
-    if (owner === seat || sel?.kind !== 'unit' || !targets.has('treasury')) return;
-    const a = legal.find((x) => x.type === 'attack' && x.attacker === sel.uid && x.target === 'treasury');
-    if (a) send(a);
-  }
-
-  // Drag and drop: the same moves as tapping, resolved from where the card was let go.
-  drag.current = {
-    canDrag: (src) => myTurn && (src.kind === 'hand' ? playableHand.has(src.uid) : readyUnits.has(src.uid)),
-    start: (src) => { setSelected(src); setHint(null); apeChoice.current.set(src.uid, false); },
-    drop: (src, t) => {
-      if (src.kind === 'unit') {
-        const target = t?.kind === 'unit' ? t.uid : t?.kind === 'treasury' && t.side === op ? 'treasury' : undefined;
-        const a = target !== undefined && legal.find((x) => x.type === 'attack' && x.attacker === src.uid && x.target === target);
-        if (a) { send(a); return; }
-        setSelected(null);
-        if (t && t.kind !== 'board') setHint('Can’t attack that. Guard units must be hit first.');
-        return;
-      }
-      if (t?.kind === 'unit' || t?.kind === 'treasury') {
-        const target = t.kind === 'unit' ? t.uid : 'treasury';
-        const a = legal.find((x): x is PlayAction => x.type === 'play' && x.uid === src.uid && x.target === target && !x.ape && !x.condition);
-        if (a) { send(a); return; }
-      }
-      // Your own half of the board, including one of your units or your Treasury when the card doesn't target it
-      // (a crowded board is mostly units): play it as if dropped on the lane.
-      const ownSide = t?.kind === 'board'
-        || (t?.kind === 'unit' && v.players[me].board.some((u) => u.uid === t.uid))
-        || (t?.kind === 'treasury' && t.side === me);
-      if (ownSide) { setSelected(null); commitHand(src.uid); return; }
-      setSelected(null);
-      if (t) setHint('That card can’t target there.');
-    },
-  };
-
-  const armedHand = sel?.kind === 'hand' ? v.hand.find((h) => h.uid === sel.uid) : undefined;
-  const armedPlays = armedHand ? legal.filter((a): a is PlayAction => a.type === 'play' && a.uid === armedHand.uid) : [];
-  const needsTarget = armedPlays.length > 0 && armedPlays.every((a) => a.target !== undefined && !a.condition) && !armedPlays.some((a) => a.ape);
-  const movesLeft = myTurn && (playableHand.size > 0 || readyUnits.size > 0);
-
-  const swarmBonus = (side: 0 | 1, u: UnitState) =>
-    u.keywords.includes('swarm') ? v.players[side].board.filter((x) => x.uid !== u.uid && x.keywords.includes('swarm')).length : 0;
-
   const now = Date.now() + skew.current;
 
   return (
     <div className={`match ${myTurn ? 'my-turn' : ''} ${compact ? 'compact' : ''}`}>
       <FxLayer events={m.events} seat={seat} arena={arenaRef} races={[raceName(races[0]), raceName(races[1])]} />
-      <div className="arena" ref={arenaRef} onClick={() => { if (sel) { setSelected(null); setHint(null); } }}>
-        <Side s={s} side={op} isMe={false} hits={m.hits}
-          onTreasury={() => clickTreasury(op)} treasuryTarget={!!sel && sel.kind === 'unit' && targets.has('treasury')}>
-          <div className="lane" aria-label="Opponent board">
-            {v.players[op].board.length === 0 && <span className="lane-empty">No units</span>}
-            {v.players[op].board.map((u) => (
-              <GameCard key={u.uid} size="board" cardId={u.cardId} unit={u} bonusAttack={swarmBonus(op, u)}
-                targetable={targets.has(u.uid)} hit={m.hits.has(String(u.uid))}
-                onClick={targets.has(u.uid) ? () => clickUnit(u.uid, op) : undefined} onHover={setPreview} />
-            ))}
-          </div>
-        </Side>
-
-        <TurnBar s={s} now={now} myTurn={myTurn} sending={m.sending} hint={hint} confirmEnd={touch && movesLeft} compact={compact} onLog={() => setLogOpen(true)}
-          onEnd={() => send({ type: 'endTurn' })} onConcede={() => setModal({ kind: 'concede' })}
-          onShowResult={!resultOpen ? () => setResultOpen(true) : undefined} />
-
-        <Side s={s} side={me} isMe={seat !== null} hits={m.hits}>
-          <div className="lane" aria-label={seat !== null ? 'Your board' : 'Board'}>
-            {v.players[me].board.length === 0 && <span className="lane-empty">{seat !== null ? 'Play units from your hand' : 'No units'}</span>}
-            {v.players[me].board.map((u) => (
-              <GameCard key={u.uid} size="board" cardId={u.cardId} unit={u} bonusAttack={swarmBonus(me, u)}
-                ready={readyUnits.has(u.uid)} selected={sel?.kind === 'unit' && sel.uid === u.uid}
-                targetable={targets.has(u.uid)} hit={m.hits.has(String(u.uid))}
-                onClick={seat !== null ? () => clickUnit(u.uid, me) : undefined} onHover={setPreview} />
-            ))}
-          </div>
-        </Side>
-
-        {seat !== null && (
-          // The picked-up card's bar sits outside .hand: a scrolling hand (wider touch screens) would clip it.
-          <div className="hand-wrap">
-            {touch && armedHand && (
-              <div className="armed" role="status" onClick={(e) => e.stopPropagation()}>
-                <div className="armed-text">
-                  <b>{card(armedHand.cardId).name}</b>
-                  <span>{card(armedHand.cardId).text}</span>
-                </div>
-                <button className="btn btn-ghost icon-only" onClick={() => setZoom(armedHand.cardId)} aria-label="Card details">ⓘ</button>
-                {needsTarget
-                  ? <span className="armed-hint">Tap a glowing target</span>
-                  : <button className="btn btn-primary" onClick={() => commitHand(armedHand.uid)} disabled={m.sending}>Play</button>}
-              </div>
-            )}
-          <div className="hand" aria-label="Your hand" style={{ ['--n' as string]: Math.max(1, v.hand.length) }}>
-            {v.hand.map((h) => {
-              const c = card(h.cardId);
-              return (
-                <GameCard key={h.uid} handUid={h.uid} cardId={h.cardId} cost={Math.max(0, c.cost - v.players[me].discount)}
-                  playable={playableHand.has(h.uid)} dimmed={myTurn && !playableHand.has(h.uid)}
-                  selected={sel?.kind === 'hand' && sel.uid === h.uid}
-                  onClick={() => clickHand(h.uid)} onHover={setPreview} />
-              );
-            })}
-            {v.hand.length === 0 && <span className="lane-empty">Your hand is empty</span>}
-          </div>
-          </div>
-        )}
-      </div>
+      <Arena s={s} legal={legal} play={play} hits={m.hits} sending={m.sending} arena={arenaRef} onHover={setPreview}
+        turnbar={(
+          <TurnBar s={s} now={now} myTurn={myTurn} sending={m.sending} hint={play.hint} confirmEnd={play.touch && play.movesLeft} compact={compact} onLog={() => setLogOpen(true)}
+            onEnd={() => play.send({ type: 'endTurn' })} onConcede={() => setConceding(true)}
+            onShowResult={!resultOpen ? () => setResultOpen(true) : undefined} />
+        )} />
 
       <aside className="sidebar">
-        <Preview cardId={preview ?? (sel?.kind === 'hand' ? v.hand.find((h) => h.uid === sel.uid)?.cardId ?? null : null)} />
+        <Preview cardId={preview ?? play.armedHand?.cardId ?? null} />
         <Log events={m.events} seat={seat} races={races} />
         <p className="muted small mono">match {shortAddr(s.matchId)} · seq {s.seq} · log {shortAddr(s.head)}</p>
       </aside>
@@ -305,36 +110,12 @@ function MatchView() {
         <div className="toast err" role="alert"><span>{m.error}</span><button onClick={m.clearError} aria-label="Dismiss">✕</button></div>
       )}
 
-      {modal?.kind === 'ape' && (
-        <Dialog title="Ape in?" onClose={() => setModal(null)}>
-          <p className="muted">Ape plays {cardName(v, modal.uid)} for 2 less Gas, with a random downside: lose 2 Treasury, discard a random card, or the unit enters with −1 health.</p>
-          <div className="choice-list">
-            <button className="choice" onClick={() => continuePlay(modal.uid, false)}><b>Play normally</b><span>{costOf(v, modal.uid)} Gas</span></button>
-            <button className="choice ape" onClick={() => continuePlay(modal.uid, true)}><b>Ape in</b><span>{Math.max(0, costOf(v, modal.uid) - 2)} Gas · random downside</span></button>
-          </div>
-        </Dialog>
-      )}
-
-      {modal?.kind === 'prediction' && (
-        <Dialog title="Foresee" onClose={() => setModal(null)}>
-          <p className="muted">What will your opponent do on their next turn? It stays face-down until it resolves. Bolder calls pay more; wrong calls backfire.</p>
-          <div className="choice-list">
-            {legal.filter((a): a is PlayAction => a.type === 'play' && a.uid === modal.uid && !!a.ape === !!modal.ape && !!a.condition).map((a) => (
-              <button key={a.condition} className="choice" onClick={() => send(a)}>
-                <b>{PREDICTION_LABELS[a.condition as PredictionCondition]}</b>
-                <span className="tier">{'◆'.repeat(PREDICTION_TIERS[a.condition as PredictionCondition])} Odds tier {PREDICTION_TIERS[a.condition as PredictionCondition]}</span>
-              </button>
-            ))}
-          </div>
-        </Dialog>
-      )}
-
-      {modal?.kind === 'concede' && (
-        <Dialog title="Concede?" onClose={() => setModal(null)}>
+      {conceding && (
+        <Dialog title="Concede?" onClose={() => setConceding(false)}>
           <p className="muted">The match ends now as a loss.</p>
           <div className="row-end">
-            <button className="btn" onClick={() => setModal(null)}>Keep playing</button>
-            <button className="btn btn-danger-solid" disabled={m.sending} onClick={() => send({ type: 'concede' })}>Concede</button>
+            <button className="btn" onClick={() => setConceding(false)}>Keep playing</button>
+            <button className="btn btn-danger-solid" disabled={m.sending} onClick={() => { setConceding(false); play.send({ type: 'concede' }); }}>Concede</button>
           </div>
         </Dialog>
       )}
@@ -345,18 +126,12 @@ function MatchView() {
           <Log events={m.events} seat={seat} races={races} />
         </Dialog>
       )}
-      {zoom !== null && <CardZoom cardId={zoom} onClose={() => setZoom(null)} />}
     </div>
   );
 }
 
 /** Seat shown first in summaries: the viewer, or seat 0 for spectators. */
 const firstSeat = (seat: 0 | 1 | null): 0 | 1 => seat ?? 0;
-const cardName = (v: NonNullable<MatchSnapshot['view']>, uid: number) => card(v.hand.find((h) => h.uid === uid)!.cardId).name;
-const costOf = (v: NonNullable<MatchSnapshot['view']>, uid: number) => {
-  const me = v.you ?? 0;
-  return Math.max(0, card(v.hand.find((h) => h.uid === uid)!.cardId).cost - v.players[me].discount);
-};
 
 // ─── Turn bar: whose turn, clock, end turn ────────────────────────────────────
 function TurnBar({ s, now, myTurn, sending, hint, confirmEnd, compact, onLog, onEnd, onConcede, onShowResult }: {
@@ -435,15 +210,6 @@ function TurnBar({ s, now, myTurn, sending, hint, confirmEnd, compact, onLog, on
   );
 }
 
-function MuteButton({ item }: { item?: boolean }) {
-  const [muted, setM] = useState(isMuted());
-  if (item) return <button className="item" role="menuitem" onClick={() => { setMuted(!muted); setM(!muted); }}>{muted ? '🔇 Sound off' : '🔊 Sound on'}</button>;
-  return (
-    <button className="btn btn-ghost icon-only" onClick={() => { setMuted(!muted); setM(!muted); }}
-      aria-label={muted ? 'Unmute sounds' : 'Mute sounds'} title={muted ? 'Sound off' : 'Sound on'}>{muted ? '🔇' : '🔊'}</button>
-  );
-}
-
 // ─── Result: outcome + co-signing for on-chain settlement ─────────────────────
 function Result({ s, events, onClose }: { s: MatchSnapshot; events: GameEvent[]; onClose: () => void }) {
   const { client } = useAuth();
@@ -454,6 +220,7 @@ function Result({ s, events, onClose }: { s: MatchSnapshot; events: GameEvent[];
   const seat = s.seat;
   const signed = seat !== null && !!s.resultSigned?.[seat];
   const both = !!s.resultSigned?.[0] && !!s.resultSigned?.[1];
+  const practice = useMemo(() => practiceOpts(s.matchId), [s.matchId]);
   const back = useReturnedWhilePending(signing);
 
   useEffect(() => {
@@ -514,14 +281,26 @@ function Result({ s, events, onClose }: { s: MatchSnapshot; events: GameEvent[];
             )}
           </div>
         )}
-        <div className="row-end">
+        <div className="row-end result-actions">
           <Link className="btn btn-ghost" to={`/matches/${s.matchId}`}>Replay</Link>
           <button className="btn" onClick={onClose}>View board</button>
-          <Link className="btn btn-primary" to="/play">Play again</Link>
+          {practice ? <PlayAgain opts={practice} /> : <Link className="btn btn-primary" to="/play">Play again</Link>}
         </div>
       </div>
     </div>
   );
+}
+
+/** Another practice match straight away, set up like the last one. */
+function PlayAgain({ opts }: { opts: PracticeOpts }) {
+  const { client } = useAuth();
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  const again = async () => {
+    setBusy(true);
+    try { navigate(`/match/${await startPractice(client!, opts)}`); } catch { navigate('/play'); }
+  };
+  return <button className="btn btn-primary" onClick={again} disabled={busy || !client}>{busy && <span className="spinner" />}Play again</button>;
 }
 
 /**

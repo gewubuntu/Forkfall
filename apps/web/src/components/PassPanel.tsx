@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { useAuth } from '../auth/AuthProvider.tsx';
 import { timeLeft } from '../lib/format.ts';
+import { nextReward } from '../lib/passReward.ts';
 import { useLiveTopic } from '../lib/live.ts';
 
 /** Time left in a season: days while there are more than two, then hours and minutes. */
@@ -51,6 +52,8 @@ export function PassPanel({ compact = false }: { compact?: boolean }) {
   const s = q.data;
   const { frac, need } = tierProgress(s);
   const next = s.tiers[s.tier]; // the tier being worked toward (undefined when maxed)
+  // The next thing this player will actually get: every other tier has nothing on the free track.
+  const goal = nextReward(s);
   return (
     <section className={`panel pass-panel ${compact ? 'compact' : ''}`} aria-label="Season pass">
       <div className="pass-head">
@@ -67,8 +70,10 @@ export function PassPanel({ compact = false }: { compact?: boolean }) {
       <div className="pass-foot small">
         {next ? (
           <span>
-            {need} XP to tier {next.tier}: <b>{rewardText(next.free) || 'nothing on the free track'}</b>
-            {next.premium && <span className="muted"> · premium {rewardText(next.premium)}</span>}
+            {goal
+              ? <><b>{rewardText(s.premium ? goal.premium ?? goal.free : goal.free)}</b> at tier {goal.tier}, {need + (goal.tier - next.tier) * s.xpPerTier} XP away</>
+              : <>{need} XP to tier {next.tier}</>}
+            {!s.premium && next.premium && <span className="muted"> · premium {rewardText(next.premium)}</span>}
           </span>
         ) : <span>Pass complete. See you next season!</span>}
         <span className="muted">Ends in {seasonLeft(s.endsAt - Date.now())}</span>

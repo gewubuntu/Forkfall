@@ -70,13 +70,13 @@ describe('web app files (phones on 4G)', () => {
     expect((await get('/assets/inter-latin.woff2')).headers['content-type']).toBe('font/woff2');
   });
 
-  it('serves the lighter lesson page for a lesson link, and the full app everywhere else', async () => {
-    for (const path of ['/learn/basics', '/learn/agents/']) {
+  it('serves the lighter page for a lesson or Fork Run link, and the full app everywhere else', async () => {
+    for (const path of ['/learn/basics', '/learn/agents/', '/run', '/run/']) {
       const page = await get(path);
       expect(page.body.toString(), path).toContain('<title>Forkfall lesson</title>');
       expect(page.headers['cache-control']).toBe('no-cache');
     }
-    for (const path of ['/learn', '/learn/', '/learn/basics/extra', '/matches/learn']) {
+    for (const path of ['/learn', '/learn/', '/learn/basics/extra', '/matches/learn', '/run/x', '/runs']) {
       expect((await get(path)).body.toString(), path).toContain('<title>Forkfall</title>');
     }
   });

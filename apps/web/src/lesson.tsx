@@ -6,15 +6,16 @@ import './styles/game.css';
 
 import { StrictMode, useLayoutEffect } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Route, Routes } from 'react-router';
+import { BrowserRouter, Route, Routes, useLocation } from 'react-router';
 import { Logo } from './components/Logo.tsx';
 import { reloadForNewBuild } from './lib/chunkReload.ts';
 import { Learn } from './pages/Learn.tsx';
+import { Run } from './pages/Run.tsx';
 
 /*
- * Entry for lesson.html: a lesson opened straight from a link. Lessons run entirely in the browser, so this page
+ * Entry for lesson.html: a lesson or Fork Run opened straight from a link. Both run entirely in the browser, so this page
  * leaves out the wallet stack (wagmi, viem, sign-in) that main.tsx loads for every other page, and only app.css and
- * game.css. Following a link to anything but another lesson reloads into the full app.
+ * game.css. Following a link to anything else reloads into the full app.
  */
 
 window.addEventListener('vite:preloadError', (e) => { if (reloadForNewBuild()) e.preventDefault(); });
@@ -33,7 +34,9 @@ function FullApp() {
 
 function LessonShell() {
   // As on the match board in the full app: phones hide the header and banner (game.css, html.in-match).
-  useLayoutEffect(() => { document.documentElement.classList.add('in-match'); }, []);
+  // Fork Run sets it itself, only while a duel is on.
+  const lesson = useLocation().pathname.startsWith('/learn/');
+  useLayoutEffect(() => { document.documentElement.classList.toggle('in-match', lesson); }, [lesson]);
   return (
     <>
       <div className="testnet-banner">Testnet alpha: no real value. Never use a wallet that holds real funds.</div>
@@ -41,6 +44,7 @@ function LessonShell() {
       <main>
         <Routes>
           <Route path="/learn/:id" element={<Learn />} />
+          <Route path="/run" element={<Run />} />
           <Route path="*" element={<FullApp />} />
         </Routes>
       </main>

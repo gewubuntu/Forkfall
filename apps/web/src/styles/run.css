@@ -1,0 +1,68 @@
+/* Fork Run (/run): lobby, the fork between duels, and the end of a run. The duel itself is the match board (game.css). */
+/* Your race stands beside the title and tints the page: picking one is the first thing a run asks. */
+.run-head { position: relative; padding-right: 230px; min-height: 200px; }
+.run-head img { position: absolute; right: 0; top: -6px; width: 208px; height: 208px; image-rendering: pixelated; }
+.run-lobby { position: relative; isolation: isolate; }
+.run-lobby::before { content: ''; position: absolute; z-index: -1; top: 0; left: calc(50% - 50vw); width: 100vw; height: 420px;
+  background: radial-gradient(50% 100% at 78% 0, color-mix(in srgb, var(--rc) 24%, transparent), transparent 75%); }
+.run-lobby h1 { font-size: clamp(38px, 7vw, 60px); line-height: 1; }
+.run-lobby .lead { font-size: 18px; color: #d6dbe8; max-width: 34em; margin: 10px 0 0; }
+.run-kicker { margin: 0 0 6px; color: var(--ok); font-weight: 700; font-size: 13.5px; }
+.run-start { display: flex; gap: 12px; flex-wrap: wrap; margin: 20px 0 10px; align-items: stretch; }
+.run-open { margin: 24px 0; display: grid; gap: 14px; justify-items: start; }
+.run-open p { margin: 0; }
+.run-open .row { display: flex; gap: 10px; flex-wrap: wrap; }
+.run-done { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; padding: 12px 16px; }
+.run-done > div { display: grid; }
+.run-stats { display: flex; gap: 36px; margin: 28px 0 20px; }
+.run-stats dt { color: var(--muted); font-size: 13px; }
+.run-stats dd { margin: 0; font-family: var(--font-pixel); font-size: 30px; line-height: 1.1; }
+
+/* The path: nodes joined by a line; a node taken by the left fork is blue and sits high, by the right green and low. */
+.run-ladder { list-style: none; margin: 0; padding: 10px 0; display: flex; gap: 14px; position: relative; }
+.run-ladder li { position: relative; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; font-weight: 800; font-size: 14px;
+  color: var(--dim); background: var(--panel); border: 2px solid var(--line-2); }
+.run-ladder li + li::before { content: ''; position: absolute; right: 100%; top: 50%; width: 14px; height: 2px; margin-right: 2px; background: var(--line-2); }
+.run-ladder li.won { color: #06101f; background: #cfd6e4; border-color: #cfd6e4; }
+.run-ladder li[data-side='0'] { background: var(--base-2); border-color: var(--base-2); transform: translateY(-5px); }
+.run-ladder li[data-side='1'] { background: var(--rh-2); border-color: var(--rh-2); transform: translateY(5px); }
+.run-ladder li.now { color: var(--text); border-color: var(--text); }
+.run-ladder li.lost { color: #ffc2cc; background: #3a1018; border-color: var(--danger); }
+@media (max-width: 400px) { .run-ladder { gap: 10px; } .run-ladder li + li::before { width: 10px; } }
+
+.run-fork { position: relative; min-height: calc(var(--vh) - 110px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; text-align: center;
+  padding: 24px var(--gutter) calc(24px + var(--sab));
+  background: linear-gradient(90deg, #0b1630, #0a0c12 50%, #0d2416); }
+.run-fork h1 { font-family: var(--font-pixel); font-size: clamp(28px, 6vw, 46px); line-height: 1.05; margin: 0; text-wrap: balance; }
+.run-fork p { margin: 0; }
+.fork-options { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; width: min(680px, 100%); }
+.fork-option { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 26px 16px; min-height: 230px; border-radius: var(--r-lg); cursor: pointer; text-align: center;
+  background: var(--panel); border: 2px solid var(--fc); transition: transform .15s, background .15s, opacity .3s; animation: fork-in .4s cubic-bezier(.2,.8,.3,1) both; }
+.fork-option.left { --fc: var(--base-2); --from: -40px; }
+.fork-option.right { --fc: var(--rh-2); --from: 40px; }
+@keyframes fork-in { from { transform: translateX(var(--from)); opacity: 0; } }
+@media (hover: hover) { .fork-option:hover:not(:disabled) { background: color-mix(in srgb, var(--fc) 14%, var(--panel)); transform: translateY(-4px); } }
+.fork-option img { width: 88px; height: 88px; image-rendering: pixelated; }
+.fork-option b { font-family: var(--font-pixel); font-size: 23px; line-height: 1.1; color: var(--fc); }
+.fork-option span { font-size: 15px; line-height: 1.4; color: #d6dbe8; }
+.fork-options.chosen .fork-option:not(.on) { opacity: .2; }
+.fork-options.chosen .on { background: color-mix(in srgb, var(--fc) 26%, var(--panel)); transform: scale(1.04); }
+.fork-next { display: flex; align-items: center; gap: 12px; text-align: left; font-size: 15px; color: #d6dbe8; }
+.fork-next img { width: 40px; height: 40px; image-rendering: pixelated; flex: none; }
+.fork-next b { color: var(--rc); }
+.run-hero { width: 120px; height: 120px; image-rendering: pixelated; }
+.run-actions { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+.link { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; }
+/* The bot has no wallet, and yours isn't in play. */
+.run-duel .who .mono { display: none; }
+@media (max-width: 640px) {
+  .run-head { padding-right: 0; min-height: 0; }
+  .run-head h1 { padding-right: 104px; }
+  .run-head img { width: 88px; height: 88px; top: -10px; }
+  .run-start > .btn { flex: 1 1 100%; }
+  .run-lobby .race-pick { grid-template-columns: 1fr 1fr; }
+  .run-lobby .race-opt { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .fork-option { padding: 16px 10px; min-height: 230px; }
+  .fork-option img { width: 68px; height: 68px; }
+}
+@media (prefers-reduced-motion: reduce) { .fork-option { animation: none; transition: none; } }

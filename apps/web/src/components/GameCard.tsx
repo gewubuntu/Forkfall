@@ -1,5 +1,6 @@
 import { card, type UnitState } from '@forkfall/engine';
 import type { CSSProperties, KeyboardEvent, MouseEvent } from 'react';
+import type { Forecast } from '../game/forecast.ts';
 import { KEYWORD_LABEL, RACE_COLOR } from '../game/meta.ts';
 import { spriteArt } from '../lib/art.ts';
 import { backClass } from '../lib/cosmetics.ts';
@@ -29,6 +30,8 @@ export interface GameCardProps {
   ready?: boolean;
   dimmed?: boolean;
   hit?: boolean;
+  /** Shown on a target while an attacker is selected: what attacking it would do. */
+  forecast?: Forecast;
   onClick?: () => void;
   onHover?: (cardId: number | null) => void;
   label?: string;
@@ -75,7 +78,7 @@ export function GameCard(p: GameCardProps) {
       data-nl={nameStep(c.name) || undefined}
       role={interactive ? 'button' : undefined}
       tabIndex={interactive ? 0 : undefined}
-      aria-label={p.label ?? `${c.name}${u ? `, ${atk} attack, ${hp} health` : `, costs ${p.cost ?? c.cost}`}`}
+      aria-label={p.label ?? `${c.name}${u ? `, ${atk} attack, ${hp} health` : `, costs ${p.cost ?? c.cost}`}${p.forecast ? `. Attack: ${p.forecast.kills ? 'destroys it' : `deals ${p.forecast.deals}`}, ${p.forecast.dies ? 'your unit is destroyed' : `your unit takes ${p.forecast.takes}`}` : ''}`}
       aria-pressed={interactive ? !!p.selected : undefined}
       onClick={interactive ? onClick : undefined}
       onKeyDown={onKey}
@@ -101,6 +104,12 @@ export function GameCard(p: GameCardProps) {
         </div>
       ) : (
         <div className="gc-type">{c.type}</div>
+      )}
+      {p.forecast && (
+        <span className="gc-forecast" aria-hidden>
+          <b className={p.forecast.kills ? 'ko' : ''}>{p.forecast.kills ? 'DESTROYS' : `−${p.forecast.deals}`}</b>
+          {p.forecast.takes > 0 && <i className={p.forecast.dies ? 'ko' : ''}>{p.forecast.dies ? 'you lose it' : `you −${p.forecast.takes}`}</i>}
+        </span>
       )}
       {p.ready && <span className="gc-ready">READY</span>}
     </div>

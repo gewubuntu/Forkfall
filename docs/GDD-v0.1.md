@@ -319,7 +319,7 @@ The alpha's gate before paid packs is four numbers. This section defines each on
 6. Rush (Bridge Runner) and Automate (Cron Job).
 7. Finish it.
 
-Winning unlocks the Graduate title. Landing ("Try the tutorial, no wallet needed"), Home and Play link to it until it is done. Completion is kept in the browser and synced to the profile once the player signs in.
+Winning unlocks the Graduate title. Landing ("Learn in 3 minutes"), Home and Play link to it until it is done. Completion is kept in the browser and synced to the profile once the player signs in.
 
 **Race lessons.** `/learn` lists the basics plus one lesson per race, each a few minutes against the same scripted bot, with units already on the board where a mechanic needs them (`createScriptedMatch` takes a starting board). Every step carries the move that completes it ("Show me" plays it), and can refuse moves that would derail the lesson with the reason shown:
 
@@ -330,6 +330,28 @@ Winning unlocks the Graduate title. Landing ("Try the tutorial, no wallet needed
 | Degens: Swarm, Ape and Rug Pull | Degens vs a Brokers bot | Swarm attack bonus, Ape (the dialog and its random downside), Rug Pull straight through a Guard |
 
 Finishing all four lessons unlocks the Scholar title. Lessons are self-reported (`POST /v1/profile/tutorial {lesson}`), so they only unlock titles, never cards.
+
+**Fork Run (`/run`).** The landing page's "Play now": a solo run of real duels that needs no wallet, server or chain, so a new player is in a match one tap after picking a race. It uses the same cards, rules engine and starter decks as every other mode; only the setup of each duel changes (`packages/engine/src/run.ts`).
+
+- **A run is 7 duels** against named bots whose Treasury climbs from 12 to 34 (12, 16, 20, 27, 27, 30, 34). From duel 3 they also carry power-ups of their own. One loss ends the run; a draw counts as a loss.
+- **The fork.** After each win you pick one of two power-ups, which last for the rest of the run:
+
+| Power-up | Effect |
+| --- | --- |
+| Deep Vault (up to 3 times) | Start every duel with 6 more Treasury. |
+| Spare Battery (up to 2 times) | Start every duel one Gas ahead. |
+| Bodyguard | Start every duel with a 1/4 Guard in play. Enemies must attack it first. |
+| Drone Escort | Start every duel with two 1/1 Drones in play. |
+| Insider Tip (up to 2 times) | Start every duel with one more card in hand. |
+| Flash Discount (up to 2 times) | Your first card each duel costs 2 less Gas. |
+| Short Seller (up to 2 times) | Every opponent starts with 4 less Treasury. |
+| Legendary Ally | Your race’s Legendary starts every duel in your hand. |
+
+- **Daily Run and free runs.** The Daily Run has the same opponents and forks for everyone, one try per UTC day, and a result to share. Free runs are random and unlimited.
+- **No rewards.** Runs happen entirely in the browser (progress is kept in local storage), so they can be edited and pay nothing: no Scrap, packs, XP, quest progress or rating. A leaderboard or rewards would need refereed runs.
+- **Balance target:** about 1 run in 10 is cleared by a simple bot playing the run, with 3 to 4 wins on average for every race.
+
+**Reading the board.** Picking an attacker shows the result on every legal target before you commit: DESTROYS or the damage dealt, and whether your unit survives. The enemy Treasury lights up and says LETHAL when your ready units can finish it this turn. Both use only what the player can already see. The whole board and the hand fit the window on phones and on laptops from 1280×800 (or 1366×650) up.
 
 **Milestone cosmetics.** Purely visual, never power. Defined once in the engine (`COSMETICS`, `milestoneMet`) and shared by the server and the web app:
 
@@ -361,6 +383,8 @@ Forkfall uses a hybrid look: pixel-art characters inside a clean, modern card fr
 | Degens | Hot pink, lime | Original meme critters, stickers, rocket trails |
 
 **Frame rules:** rarity shows in the frame material (stone for Common, silver for Uncommon, gold for Rare, animated for Legendary), and a corner badge shows the chain of origin.
+
+**Numbers** use the plain interface font (Inter) everywhere, also inside pixel headings: the pixel font's 5, 8 and 2 are too alike to play by.
 
 **Card size:** every card of a size is exactly as tall as every other, whatever its name or rules text says. The name, keyword, text and stats rows have fixed heights, and a long name or rules text is set in a smaller font instead of making the card taller (6 of the 171 texts and 2 names do). The hover and zoom preview is the one place a card may grow, so the whole text is always readable there. A test checks every card at every size.
 
