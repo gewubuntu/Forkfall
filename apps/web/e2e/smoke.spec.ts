@@ -140,4 +140,14 @@ test('a concede lands even when the page lags behind the bot', async ({ page }) 
   await page.getByRole('button', { name: 'Concede', exact: true }).first().click();
   await page.getByRole('dialog').getByRole('button', { name: 'Concede', exact: true }).click();
   await expect(page.getByText('Conceded')).toBeVisible();
+
+  // Play again: a refusal says why and stays here; then another match starts, set up like this one.
+  const old = page.url();
+  await page.route(/\/practice$/, (r) => r.fulfill({ status: 429, json: { error: 'slow down' } }), { times: 1 });
+  await page.getByRole('button', { name: 'Play again' }).click();
+  await expect(page.locator('.result-actions [role=alert]')).toBeVisible();
+  expect(page.url()).toBe(old);
+  await page.getByRole('button', { name: 'Play again' }).click();
+  await page.waitForURL((u) => /\/match\/0x[0-9a-f]{64}/.test(u.href) && u.href !== old);
+  await expect(page.getByRole('button', { name: 'Concede', exact: true }).first()).toBeVisible();
 });

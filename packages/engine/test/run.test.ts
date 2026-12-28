@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyAction, BOONS, chooseFork, createDuel, dailyRunSeed, finishDuel, forkOffer, greedyBot, keccakHex, legalActions, RACES, resumeDuel,
+  applyAction, BOONS, chooseFork, createDuel, dailyRunSeed, duelTreasury, finishDuel, forkOffer, greedyBot, keccakHex, legalActions, RACES, resumeDuel,
   RUN_BOT, RUN_DUELS, RUN_LADDER, RUN_YOU, runBotMove, runOpponent, runShareText, starterDeck, startRun,
   type Action, type BoonId, type GameState, type RunState, type Seat,
 } from '../src/index.ts';
@@ -36,6 +36,17 @@ describe('Fork Run', () => {
     expect(fork('degens')).toEqual(fork('agents'));
   });
 
+  it('offers the same later forks whatever was taken before, apart from maxed boons', () => {
+    let same = 0;
+    for (let i = 0; i < 60; i++) {
+      const won = (boon: BoonId): RunState => ({ ...startRun(keccakHex(`fork-${i}`), 'agents'), boons: [boon], path: [0], wins: 2, phase: 'fork' });
+      const [none, swarm] = [forkOffer(won('vault')), forkOffer(won('swarm'))];
+      if (none.includes('swarm')) expect(swarm).toContain(none.find((b) => b !== 'swarm'));
+      else { expect(swarm).toEqual(none); same++; }
+    }
+    expect(same).toBeGreaterThan(30);
+  });
+
   it('meets all four races before any repeats', () => {
     for (let i = 0; i < 20; i++) {
       const s = keccakHex(`cycle-${i}`);
@@ -67,6 +78,7 @@ describe('Fork Run', () => {
     expect(you('insider').hand).toHaveLength(p.hand.length + 1);
     expect(you('headstart').discount).toBe(2);
     expect(createDuel(withBoons('short')).state.players[RUN_BOT].treasury).toBe(RUN_LADDER[0].treasury - 4);
+    expect(duelTreasury({ ...withBoons('short', 'vault'), wins: 2 })).toEqual([31, RUN_LADDER[2].treasury - 4]);
     for (const [race, id] of [['agents', 8], ['prophets', 16], ['brokers', 24], ['degens', 32]] as const) {
       const g = createDuel({ ...startRun(seed, race), boons: ['legend'] }).state;
       expect(g.players[RUN_YOU].hand.map((h) => h.cardId)).toContain(id);

@@ -296,11 +296,23 @@ function PlayAgain({ opts }: { opts: PracticeOpts }) {
   const { client } = useAuth();
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  // Left while the match was being set up: don't pull the player into it.
+  const here = useRef(true);
+  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
   const again = async () => {
-    setBusy(true);
-    try { navigate(`/match/${await startPractice(client!, opts)}`); } catch { navigate('/play'); }
+    setErr(null); setBusy(true);
+    try {
+      const id = await startPractice(client!, opts);
+      if (here.current) navigate(`/match/${id}`);
+    } catch (e) { setErr(friendlyError(e)); setBusy(false); }
   };
-  return <button className="btn btn-primary" onClick={again} disabled={busy || !client}>{busy && <span className="spinner" />}Play again</button>;
+  return (
+    <>
+      <button className="btn btn-primary" onClick={again} disabled={busy || !client}>{busy && <span className="spinner" />}Play again</button>
+      {err && <div className="alert err" role="alert">{err} <Link to="/play">Go to the lobby</Link></div>}
+    </>
+  );
 }
 
 /**

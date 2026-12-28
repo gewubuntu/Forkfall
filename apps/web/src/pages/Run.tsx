@@ -1,5 +1,5 @@
 import {
-  applyAction, BEATS, boon, chooseFork, createDuel, dailyRunSeed, eventsFor, finishDuel, forkOffer, legalActions, randomHex32,
+  applyAction, BEATS, boon, chooseFork, createDuel, dailyRunSeed, duelTreasury, eventsFor, finishDuel, forkOffer, legalActions, randomHex32,
   RACES, resumeDuel, RUN_BOT, RUN_DUELS, RUN_YOU, runBotMove, runOpponent, runShareText, startRun, viewFor,
   type Action, type ApplyResult, type Race, type RunState, type Seat,
 } from '@forkfall/engine';
@@ -63,15 +63,18 @@ function Lobby({ open, onStart, onContinue, onGiveUp }: {
   const [race, setRace] = useState<Race>(open?.run.race ?? savedRace);
   const [asking, setAsking] = useState(false);
   const stats = loadStats();
+  // A lobby left open overnight turns to the new day's run.
+  const [, nextDay] = useState(0);
+  useEffect(() => { const t = setTimeout(() => nextDay((n) => n + 1), msToNextDay() + 50); return () => clearTimeout(t); });
   const today = utcDay();
   const done = stats.daily[today];
   return (
     <div className="page run-lobby" style={{ ['--rc' as string]: RACE_COLOR[race] }}>
       <header className="run-head">
-      <img src={spriteSvg(RACE_INFO[race].sprite)} alt="" />
-      <p className="run-kicker">Solo · no wallet needed</p>
-      <h1>Fork Run</h1>
-      <p className="lead">Win a duel, pick a power-up at the fork, face someone tougher. One loss ends the run. Can you beat all {RUN_DUELS}?</p>
+        <img src={spriteSvg(RACE_INFO[race].sprite)} alt="" />
+        <p className="run-kicker">Solo · no wallet needed</p>
+        <h1>Fork Run</h1>
+        <p className="lead">Win a duel, pick a power-up at the fork, face someone tougher. One loss ends the run. Can you beat all {RUN_DUELS}?</p>
       </header>
 
       {open ? (
@@ -103,7 +106,7 @@ function Lobby({ open, onStart, onContinue, onGiveUp }: {
                 <ShareButton text={runShareText({ seed: '', boons: [], ...done, phase: done.cleared ? 'cleared' : 'lost' }, `Daily Run ${today}`)} />
               </div>
             ) : (
-              <button className="btn btn-primary btn-lg" onClick={() => onStart(race, today)}>Play today’s run</button>
+              <button className="btn btn-primary btn-lg" onClick={() => onStart(race, utcDay())}>Play today’s run</button>
             )}
             <button className={`btn btn-lg ${done ? 'btn-primary' : ''}`} onClick={() => onStart(race, null)}>Free run</button>
           </div>
@@ -250,7 +253,7 @@ function Fork({ run, onChoose }: { run: RunState; onChoose: (side: 0 | 1) => voi
       </div>
       <p className="fork-next" style={{ ['--rc' as string]: RACE_COLOR[next.race] }}>
         <img src={spriteSvg(RACE_INFO[next.race].sprite)} alt="" />
-        <span>Next: <b>{next.name}</b>, {raceName(next.race)}, {next.treasury} Treasury{next.boons.length ? `, with ${next.boons.map((id) => boon(id).name).join(', ')}` : ''}</span>
+        <span>Next: <b>{next.name}</b>, {raceName(next.race)}, {duelTreasury(run)[1]} Treasury{next.boons.length ? `, with ${next.boons.map((id) => boon(id).name).join(', ')}` : ''}</span>
       </p>
       {run.boons.length > 0 && <p className="muted small">You have: {run.boons.map((id) => boon(id).name).join(', ')}</p>}
     </div>

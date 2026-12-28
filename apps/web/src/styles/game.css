@@ -224,8 +224,10 @@
   box-shadow: 0 0 0 4px rgba(56, 189, 248, .18), 0 6px 24px -6px var(--base-glow); animation: glow 2s ease-in-out infinite; }
 @keyframes glow { 50% { opacity: 1; } }
 
-.hand { display: flex; gap: 10px; justify-content: center; padding: 12px 6px 6px; overflow-x: auto; min-height: 120px; align-items: flex-end; }
-.hand .gcard { width: 118px; }
+.hand-wrap { container-type: inline-size; }
+.hand { display: flex; gap: 10px; justify-content: safe center; padding: 12px 6px 6px; overflow-x: auto; min-height: 120px; align-items: flex-end; }
+/* Narrower when a big hand (up to 10) wouldn't fit side by side; the hand scrolls only below 72 px a card. */
+.hand .gcard { flex: none; width: clamp(72px, calc((100cqw - 12px - (var(--n, 1) - 1) * 10px) / var(--n, 1)), 118px); }
 .hand .gcard { margin-top: 8px; }
 
 .sidebar { display: flex; flex-direction: column; gap: 12px; position: sticky; top: 72px; align-self: start; max-height: calc(var(--vh) - 88px); }
@@ -325,7 +327,7 @@
 }
 @media (min-width: 1101px) and (max-height: 780px) {
   .match .side { padding: 4px 12px; }
-  .match .side .lane, .match .side.me .lane { height: 144px; padding: 2px 4px 8px; }
+  .match .side .lane, .match .side.me .lane { height: 140px; padding: 2px 4px 8px; }
   .match .side .who .mono, .match .side .who-prefix { display: none; }
   .match .side .treasury { padding: 2px 12px; }
   .match .lane .gc-art { aspect-ratio: 1.9; }
@@ -698,6 +700,7 @@
 .hand-wrap { position: relative; }
 
 .compact .result { padding: 18px; }
+.result .result-actions .alert { flex: 1 0 100%; order: -1; margin: 0; }
 .compact .result .result-actions { bottom: -18px; margin: 14px -18px -18px; }
 .compact .result-title { font-size: 36px; }
 @media (max-width: 400px) {

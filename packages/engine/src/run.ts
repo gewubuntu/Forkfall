@@ -72,6 +72,8 @@ export interface RunState {
 /** The seed every player shares on a UTC day (`2026-12-28`). */
 export const dailyRunSeed = (day: string): string => keccakHex('forkfall-daily-run', day);
 
+const count = (boons: BoonId[], id: BoonId) => boons.filter((b) => b === id).length;
+
 export const startRun = (seed: string, race: Race): RunState => ({ seed, race, boons: [], path: [], wins: 0, phase: 'duel' });
 
 /** The opponent of duel `n` (0-based): all four races come up before any repeats. */
@@ -80,11 +82,15 @@ export function runOpponent(seed: string, n: number): { name: string; race: Race
   return { ...RUN_LADDER[n], race: cycle[n % RACES.length] };
 }
 
-/** The two boons offered after winning duel `wins` (already counted), never one that is maxed out. */
+/**
+ * The two boons offered after winning duel `wins` (already counted), never one that is maxed out. The order is drawn
+ * from every boon before the maxed ones drop out, so players on the same seed see the same fork whatever they took
+ * before, except that a boon someone can't take again gives way to the next in line.
+ */
 export function forkOffer(run: RunState): [BoonId, BoonId] {
-  const open = BOONS.filter((b) => run.boons.filter((x) => x === b.id).length < b.max).map((b) => b.id);
-  const [a, b] = shuffle(open, keccakHex(run.seed, `fork-${run.wins}`));
-  return [a, b];
+  const order = shuffle(BOONS, keccakHex(run.seed, `fork-${run.wins}`));
+  const [a, b] = order.filter((o) => count(run.boons, o.id) < o.max);
+  return [a.id, b.id];
 }
 
 export function chooseFork(run: RunState, side: 0 | 1): RunState {
@@ -100,7 +106,9 @@ export function finishDuel(run: RunState, g: GameState): RunState {
   return { ...run, wins, phase: wins >= RUN_DUELS ? 'cleared' : 'fork' };
 }
 
-const count = (boons: BoonId[], id: BoonId) => boons.filter((b) => b === id).length;
+/** The Treasuries the run's current duel starts with: yours, then the opponent's. */
+export const duelTreasury = (run: RunState): [number, number] =>
+  [25 + 6 * count(run.boons, 'vault'), RUN_LADDER[run.wins].treasury - 4 * count(run.boons, 'short')];
 
 /** The board of the run's current duel, before anyone has moved. */
 export function createDuel(run: RunState): ApplyResult {
@@ -124,7 +132,7 @@ export function createDuel(run: RunState): ApplyResult {
       { address: '0x' + '2'.repeat(40), race: foe.race, deck: deck(1) },
     ],
     first,
-    treasury: [25 + 6 * count(run.boons, 'vault'), foe.treasury - 4 * count(run.boons, 'short')],
+    treasury: duelTreasury(run),
     board: [units(0), units(1)],
   });
   const g = r.state;

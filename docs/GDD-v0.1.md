@@ -347,9 +347,9 @@ Finishing all four lessons unlocks the Scholar title. Lessons are self-reported 
 | Short Seller (up to 2 times) | Every opponent starts with 4 less Treasury. |
 | Legendary Ally | Your race’s Legendary starts every duel in your hand. |
 
-- **Daily Run and free runs.** The Daily Run has the same opponents and forks for everyone, one try per UTC day, and a result to share. Free runs are random and unlimited.
+- **Daily Run and free runs.** The Daily Run has the same opponents and forks for everyone (only a power-up you can't take again is swapped for the next in line), one try per UTC day, and a result to share. Free runs are random and unlimited.
 - **No rewards.** Runs happen entirely in the browser (progress is kept in local storage), so they can be edited and pay nothing: no Scrap, packs, XP, quest progress or rating. A leaderboard or rewards would need refereed runs.
-- **Balance target:** about 1 run in 10 is cleared by a simple bot playing the run, with 3 to 4 wins on average for every race.
+- **Balance target:** about 1 run in 10 is cleared by a simple bot playing the run, with about 4 wins on average for every race.
 
 **Reading the board.** Picking an attacker shows the result on every legal target before you commit: DESTROYS or the damage dealt, and whether your unit survives. The enemy Treasury lights up and says LETHAL when your ready units can finish it this turn. Both use only what the player can already see. The whole board and the hand fit the window on phones and on laptops from 1280×800 (or 1366×650) up.
 
