@@ -86,6 +86,21 @@ describe('referee server', () => {
     log.mockRestore();
   });
 
+  it('keeps every other clock running when one match fails', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const own = new Lobby({ chain: new Chain(null), house: privateKeyToAccount(generatePrivateKey()), now: () => clock });
+    const [broken, fine] = await Promise.all([0, 1].map(async () => {
+      const seedCommit = commitSeed(`0x${'44'.repeat(32)}`);
+      return own.get((await own.practice(privateKeyToAccount(generatePrivateKey()).address, { race: 'agents', seedCommit }, false)).matchId);
+    }));
+    Object.assign(broken, { phase: 'active', state: undefined });
+    clock += 10 * 60_000;
+    own.tick(); own.tick();
+    expect(fine.phase).toBe('cancelled'); // nobody revealed
+    expect(log).toHaveBeenCalledTimes(1);
+    log.mockRestore();
+  });
+
   it('practice vs house bot plays to completion', async () => {
     const c = newClient();
     await c.connect();
@@ -324,6 +339,29 @@ describe('referee auto-settlement', () => {
     expect(lob.get(unsigned.matchId).referee).toBeUndefined();
   });
 
+  it('keeps a result signature the way the contract takes it, however it was written', async () => {
+    const { a, matchId } = await concededMatch([]);
+    const { result, domain } = lob.resultFor(matchId);
+    const sig = await (a as unknown as { account: { signTypedData(x: unknown): Promise<Hex> } }).account
+      .signTypedData({ domain, types: RESULT_TYPES, primaryType: 'MatchResult', message: { ...result } });
+    const [r, s, v] = [sig.slice(2, 66), sig.slice(66, 130), sig.slice(130)];
+    const twin = (0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n - BigInt(`0x${s}`)).toString(16).padStart(64, '0');
+    const token = (a as unknown as { token: string }).token;
+    const post = async (signature: unknown) => {
+      lob.get(matchId).players[0].resultSig = undefined;
+      const res = await fetch(`${base}/v1/matches/${matchId}/result`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ signature }) });
+      return [res.status, lob.get(matchId).players[0].resultSig];
+    };
+    expect(await post(sig)).toEqual([200, sig]);
+    // v as 0 or 1, and the twin signature with the high s: valid to viem, refused by OpenZeppelin's ECDSA.
+    expect(await post(`0x${r}${s}${v === '1b' ? '00' : '01'}`)).toEqual([200, sig]);
+    expect(await post(`0x${r}${twin}${v === '1b' ? '1c' : '1b'}`)).toEqual([200, sig]);
+    // No hex at all: viem reads these too, but the winner could never send them to the contract.
+    const bytes = [...Buffer.from(sig.slice(2), 'hex')];
+    for (const odd of [bytes, { r: `0x${r}`, s: `0x${s}`, yParity: v === '1b' ? 0 : 1 }, [sig], `${sig}0`, '', null]) expect(await post(odd)).toEqual([400, undefined]);
+    expect(await post(`0x${r}${s}`)).toEqual([401, undefined]);
+  });
+
   it('retries a failed settlement with backoff, then gives up after 3 attempts', async () => {
     const { a, matchId } = await concededMatch(['b']);
     failNext = 1;
@@ -400,10 +438,12 @@ describe('Agent League queue', () => {
     cancel: async (id: Hex) => { cancelled.push(id); return ('0x' + '00'.repeat(32)) as Hex; },
     info: async () => ({ enabled: true }) as never,
   };
+  let takenBack: Address | undefined;
   const settler = {
     isSettled: async () => false,
     settleByReferee: async () => ('0x' + 'ab'.repeat(32)) as Hex,
     settle: async (r: { matchId: Hex }) => {
+      if (takenBack) throw new Error(`BadSignature(${takenBack})`);
       if (weekPublished) {
         // As the chain reports it: AgentLeague's revert bubbles up through MatchSettlement.settle.
         const data = encodeErrorResult({ abi: agentLeagueAbi, errorName: 'ResultsClosed', args: [3] });
@@ -489,6 +529,25 @@ describe('Agent League queue', () => {
     expect(cancelled).toContain(q.matchId);
     expect(m.referee).toMatchObject({ state: 'failed', attempts: 3 });
     expect((await lob.settleDue()).failed).toEqual([]); // no retry
+  });
+
+  it('still records a loss when the loser’s wallet takes its signature back', async () => {
+    const x = await agent(opA);
+    const y = await agent(opB);
+    await x.queue({ mode: 'league', race: 'agents' });
+    const q = await y.queue({ mode: 'league', race: 'prophets' });
+    await x.reveal(q.matchId!); await y.reveal(q.matchId!);
+    const m = lob.get(q.matchId!);
+    for (let i = 0; i < 50 && m.phase === 'reveal'; i++) await new Promise((r) => setTimeout(r, 5));
+    await x.move(q.matchId!, await x.state(q.matchId!), { type: 'concede' });
+    await x.signResult(q.matchId!); await y.signResult(q.matchId!);
+    await vi.waitFor(() => expect(m.refereeSig).toBeDefined());
+    takenBack = x.address;
+    expect((await lob.settleDue()).failed).toEqual([{ matchId: q.matchId, error: `BadSignature(${x.address})` }]);
+    m.referee!.retryAt = 0; // a minute later
+    expect((await lob.settleDue()).settled).toEqual([q.matchId]);
+    expect(m.referee).toMatchObject({ state: 'settled', tx: '0x' + 'ab'.repeat(32) }); // settleByReferee
+    takenBack = undefined;
   });
 
   it('cancels the match if charging the entry fees fails', async () => {

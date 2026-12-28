@@ -107,6 +107,7 @@ describe('Sealed runs', () => {
     const { sealed } = setup();
     sealed.start(A, share, sealed.status(A).pending.commit);
     await expect(sealed.enqueue(A, commit, false)).rejects.toThrow(/build your deck/);
+    await expect(sealed.enqueue(A, [commit] as unknown as string, false)).rejects.toThrow(/seedCommit/);
   });
 });
 
@@ -116,6 +117,11 @@ describe('Sealed review fixes', () => {
     const shown = sealed.status(A).pending.commit;
     expect(() => sealed.start(A, share, ('0x' + '55'.repeat(32)) as Hex)).toThrow(/commitment changed/);
     expect(() => sealed.start(A, share, undefined as unknown as string)).toThrow(/commit/);
+    // Refused before anything is saved: a run with a share that is no string used to break every later request.
+    for (const odd of [[share], { toString: 1 }, 5]) {
+      expect(() => sealed.start(A, odd as unknown as string, shown)).toThrow(/share \(bytes32\) required/);
+      expect(() => sealed.start(A, share, odd as unknown as string)).toThrow(/commit .* required/);
+    }
     expect(sealed.start(A, share, shown).run!.commit).toBe(shown);
   });
 

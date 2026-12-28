@@ -1,5 +1,5 @@
 import type { Address, Hex } from 'viem';
-import { publicError } from '../chain.ts';
+import { forLog, publicError } from '../chain.ts';
 import { ApiError, type LobbyOptions, type Match } from './types.ts';
 
 /** League charges: how often "not started" must be read, LEAGUE_RECHECK_MS apart, before giving up. */
@@ -70,7 +70,8 @@ export class LeagueCharges {
         m.league = { state: 'charging', error: publicError(e), notStarted, retryAt: h.now() + this.recheckMs };
         h.save(m);
       },
-    ).finally(() => this.inFlight.delete(m.id));
+    ).catch((e) => console.error(`league match ${m.id}: could not go on after its charge`, forLog(e)))
+      .finally(() => this.inFlight.delete(m.id));
   }
 
   /** A league match that won't be played after all: refund both entry fees if they were charged. */

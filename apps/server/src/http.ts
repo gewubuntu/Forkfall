@@ -199,7 +199,7 @@ export function createApi(lobby: Lobby, opts: { staticDir?: string; ratePerSec?:
         if (!isAddressText(body.address) || !isAddress(body.address)) throw new ApiError(400, 'address required');
         const address = getAddress(body.address);
         // Every nonce stands on its own: someone else asking for one with this address doesn't cancel it.
-        const nonce = /\nnonce: ([0-9a-f]{24})$/.exec(String(body.message ?? ''))?.[1] ?? '';
+        const nonce = /\nnonce: ([0-9a-f]{24})$/.exec(text(body.message))?.[1] ?? '';
         const message = loginMessage(address, nonce);
         if (issued.get(nonce)?.address !== address || message !== body.message) throw new ApiError(400, 'unknown or stale nonce');
         const ok = await verifyMessage({ address, message, signature: body.signature }).catch(() => false);
@@ -212,7 +212,7 @@ export function createApi(lobby: Lobby, opts: { staticDir?: string; ratePerSec?:
       }
       case 'POST /auth/session': {
         // Wallet sign-in: SIWE delegation to a session key + the key's proof over a fresh nonce.
-        const nonce = String(body.nonce ?? '');
+        const nonce = text(body.nonce);
         if (!spendNonce(nonce)) throw new ApiError(400, 'unknown or expired nonce');
         const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
         const v = await verifySessionLogin({ delegation: body.delegation, nonce, proof: body.proof, chain: lobby.opts.chain, origin });
@@ -250,7 +250,7 @@ export function createApi(lobby: Lobby, opts: { staticDir?: string; ratePerSec?:
       }
       case 'POST /human/verify': {
         if (!opts.humans) throw new ApiError(404, 'human verification is not enabled on this server');
-        return opts.humans.verify(need(session).address, String(body.method ?? ''), body);
+        return opts.humans.verify(need(session).address, text(body.method), body);
       }
       case 'GET /league': {
         // Agent League: week, entry fee, split, current pot and standings (and your balance with ?address=).
@@ -428,6 +428,8 @@ const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.svg', '.json', '.wasm', 
 /** Each file read and compressed once per build (keyed by mtime), not on every request. */
 const staticCache = new Map<string, { mtime: number; raw: Buffer; br?: Buffer; gzip?: Buffer }>();
 
+/** A string from a request body; anything else counts as empty (String() throws on {"toString": 1}). */
+const text = (x: unknown) => (typeof x === 'string' ? x : '');
 const loginMessage = (address: Address, nonce: string) => `Forkfall login\naddress: ${address}\nnonce: ${nonce}`;
 /** A module said no to the request (its message is for the player), unless it was the chain that failed. */
 const refused = (e: unknown) => (isChainError(e) ? e : new ApiError(400, publicError(e)));

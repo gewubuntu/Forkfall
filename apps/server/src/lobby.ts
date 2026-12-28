@@ -7,7 +7,7 @@ import {
   actionHash, commitSeed, MODES, MOVE_TYPES, RESULT_TYPES, moveDigest, nextHead, replayLog, resultDigest, viewGreedy, ZERO32, ZERO_ADDRESS,
   type Delegation, type MatchLog, type MatchSnapshot, type MatchSummary, type Mode,
 } from '@forkfall/sdk';
-import { recoverAddress, type Address, type Hex, type TypedDataDomain } from 'viem';
+import { isErc8010Signature, recoverAddress, type Address, type Hex, type TypedDataDomain } from 'viem';
 import { CHALLENGE_REVEAL_MS, Challenges } from './lobby/challenges.ts';
 import { LeagueCharges } from './lobby/league.ts';
 import { Matchmaker } from './lobby/matchmaking.ts';
@@ -16,7 +16,8 @@ import {
   type ArchivedMatch, type ArchiveSummary, type BotKind, type Challenge, type LobbyOptions, type Match, type SavedLobby,
   type SavedMatch, type Seatholder,
 } from './lobby/types.ts';
-import { publicError, type RefereeSettler } from './chain.ts';
+import { forLog, publicError, type RefereeSettler } from './chain.ts';
+import { isSignature, walletSignature } from './signature.ts';
 import type { LiveBus } from './live.ts';
 
 // The lobby's parts live in ./lobby/; everything is re-exported here, so importers keep using './lobby.ts'.
@@ -90,7 +91,7 @@ export class Lobby {
       return { deck: d.cardIds, deckId };
     }
     if (ranked && this.opts.chain.online) throw new ApiError(400, 'ranked play needs a deckId registered in DeckRegistry');
-    if (deck != null && !Array.isArray(deck)) throw new ApiError(400, 'deck must be a list of card ids');
+    if (deck != null && !(Array.isArray(deck) && deck.every(Number.isInteger))) throw new ApiError(400, 'deck must be a list of card ids');
     const list = deck ?? starterDeck(race);
     const chk = validateDeck(race, list, ranked);
     if (!chk.ok) throw new ApiError(400, chk.errors.join('; '));
@@ -134,11 +135,13 @@ export class Lobby {
     const { deck } = await this.resolveDeck(address, 'casual', body.race, body.deck);
     const botRace = body.botRace ?? RACES[Math.floor(Math.random() * 4)];
     if (!RACES.includes(botRace)) throw new ApiError(400, 'unknown botRace');
+    const bot = body.bot ?? 'greedy';
+    if (bot !== 'greedy' && bot !== 'random') throw new ApiError(400, 'unknown bot: greedy or random');
     const seedShare = randomHex32() as Hex;
     const deckSalt = randomHex32() as Hex;
     const botSeat: Seatholder = {
       address: this.opts.house.address, race: botRace, deck: starterDeck(botRace), deckId: ZERO32, agent: true,
-      seedCommit: commitSeed(seedShare), seedShare, deckSalt, bot: body.bot ?? 'greedy',
+      seedCommit: commitSeed(seedShare), seedShare, deckSalt, bot,
     };
     const human: Seatholder = { address, race: body.race, deck, deckId: ZERO32, agent, seedCommit: body.seedCommit };
     const m = this.newMatch('casual', 0, [human, botSeat]);
@@ -230,6 +233,7 @@ export class Lobby {
     if (seat === null) throw new ApiError(403, 'not a player in this match');
     if (seq !== m.moves.length) throw new ApiError(409, `stale seq: expected ${m.moves.length}`);
     if (!action || typeof action !== 'object') throw new ApiError(400, 'action must be an object: {"type": "endTurn"}');
+    if (!isSignature(signature)) throw new ApiError(400, 'signature must be a hex string (0x…)');
     const aHash = actionHash(action);
     const digest = moveDigest(this.domain, { matchId, seq, prevHash: m.head, actionHash: aHash });
     const signer = await recoverAddress({ hash: digest, signature }).catch(() => null);
@@ -291,28 +295,32 @@ export class Lobby {
     this.queue.pruneTickets();
     this.unloadIdle(now);
     for (const m of this.matches.values()) {
-      if (this.league.tick(m, now)) continue;
-      const revealWindow = m.challenge ? CHALLENGE_REVEAL_MS : this.revealMs;
-      if (m.phase === 'reveal' && now - m.createdAt - (m.pausedMs ?? 0) > revealWindow && m.league?.state !== 'charging') {
-        m.phase = 'cancelled'; this.challenges.reopen(m); this.changed(m);
-        if (m.league?.state === 'charged') this.league.refund(m);
-        continue;
-      }
-      if (m.phase !== 'active') continue;
-      const seat = m.state!.active;
-      const deadline = m.clock.turnStartedAt + this.turnMs + m.clock.bank[seat];
-      if (now < deadline) continue;
-      m.clock.bank[seat] = 0;
-      m.clock.timeouts[seat] += 1;
-      if (m.clock.timeouts[seat] >= this.maxTimeouts) {
-        const r = forfeit(m.state!, seat);
-        m.state = r.state;
-        m.events.push(...r.events);
-        this.finish(m);
-        this.changed(m);
-      } else {
-        this.apply(m, seat, { type: 'endTurn' }, null);
-      }
+      try { this.tickMatch(m, now); } catch (e) { this.trouble(m, e); }
+    }
+  }
+
+  private tickMatch(m: Match, now: number) {
+    if (this.league.tick(m, now)) return;
+    const revealWindow = m.challenge ? CHALLENGE_REVEAL_MS : this.revealMs;
+    if (m.phase === 'reveal' && now - m.createdAt - (m.pausedMs ?? 0) > revealWindow && m.league?.state !== 'charging') {
+      m.phase = 'cancelled'; this.challenges.reopen(m); this.changed(m);
+      if (m.league?.state === 'charged') this.league.refund(m);
+      return;
+    }
+    if (m.phase !== 'active') return;
+    const seat = m.state!.active;
+    const deadline = m.clock.turnStartedAt + this.turnMs + m.clock.bank[seat];
+    if (now < deadline) return;
+    m.clock.bank[seat] = 0;
+    m.clock.timeouts[seat] += 1;
+    if (m.clock.timeouts[seat] >= this.maxTimeouts) {
+      const r = forfeit(m.state!, seat);
+      m.state = r.state;
+      m.events.push(...r.events);
+      this.finish(m);
+      this.changed(m);
+    } else {
+      this.apply(m, seat, { type: 'endTurn' }, null);
     }
   }
 
@@ -348,12 +356,12 @@ export class Lobby {
     return true;
   }
 
-  /** Matches already reported by trouble(): they are tried again every step, and once is enough for the log. */
+  /** Matches already reported by trouble(): they are tried again all the time, and once is enough for the log. */
   private troubled = new WeakSet<Match>();
   private trouble(m: Match, e: unknown) {
     if (this.troubled.has(m)) return;
     this.troubled.add(m);
-    console.error(`match ${m.id}: the house could not act`, e);
+    console.error(`match ${m.id} failed, the others go on`, forLog(e));
   }
 
   private needsHouseSig(m: Match): boolean {
@@ -384,15 +392,19 @@ export class Lobby {
     const seat = this.seatOf(m, address);
     if (seat === null) throw new ApiError(403, 'not a player in this match');
     if (!m.result) throw new ApiError(409, 'match not finished');
-    // Smart wallets (ERC-1271/6492) are checked on-chain when the server has an RPC; EOAs by recovery.
-    const client = this.opts.chain.client;
-    const ok = client
-      ? await client.verifyTypedData({
+    if (!isSignature(signature)) throw new ApiError(400, 'signature must be a hex string (0x…)');
+    // An ordinary wallet's signature is recovered here, and kept in the form the contract takes. Smart wallets
+    // (ERC-1271/6492) are checked on-chain when the server has an RPC; the contract doesn't know ERC-8010's wrapping.
+    const { client } = this.opts.chain;
+    let sig = await walletSignature(address, resultDigest(this.domain, m.result), signature);
+    if (!sig && client && !isErc8010Signature(signature)) {
+      const ok = await client.verifyTypedData({
         address, signature, domain: this.domain, types: RESULT_TYPES, primaryType: 'MatchResult', message: { ...m.result },
-      }).catch(() => false)
-      : (await recoverAddress({ hash: resultDigest(this.domain, m.result), signature }).catch(() => null))?.toLowerCase() === address.toLowerCase();
-    if (!ok) throw new ApiError(401, 'bad result signature');
-    m.players[seat].resultSig = signature;
+      }).catch(() => false);
+      if (ok) sig = signature;
+    }
+    if (!sig) throw new ApiError(401, 'bad result signature');
+    m.players[seat].resultSig = sig;
     this.changed(m);
     return { ok: true as const, complete: m.players.every((p) => p.resultSig) };
   }
@@ -590,6 +602,10 @@ export class Lobby {
           m.referee = { state: 'failed', attempts: maxAttempts, error };
           this.refundLeague(m, error);
         } else {
+          // A smart wallet may take its signature back after it was checked. When that is the loser, the winner's
+          // signature is enough, so the loss still counts.
+          const loser = m.players.find((p) => p.address !== m.result!.winner)!;
+          if (m.result.winner !== ZERO_ADDRESS && error.toLowerCase().includes(`badsignature(${loser.address.toLowerCase()})`)) loser.resultSig = undefined;
           m.referee = { state: 'failed', attempts, error, retryAt: attempts < maxAttempts ? this.now() + 60_000 * attempts : undefined };
         }
         out.failed.push({ matchId: m.id, error });

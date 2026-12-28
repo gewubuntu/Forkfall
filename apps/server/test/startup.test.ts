@@ -33,10 +33,10 @@ function boot(): Promise<{ out: string; code: number | null }> {
   writeFileSync(book, JSON.stringify({ chainId: 31337, ...Object.fromEntries(contracts.map((c, i) => [c, pad(toHex(i + 1), { size: 20 })])) }));
   const root = fileURLToPath(new URL('../../..', import.meta.url));
   const p = spawn(process.execPath, ['--import', 'tsx', join(root, 'apps/server/src/main.ts')], {
-    cwd: root,
+    cwd: root, timeout: 15_000,
     env: {
       PATH: process.env.PATH, HOME: dir, CHAIN_ID: '31337', PORT: '0', DEPLOYMENTS_FILE: book, SETTLEMENT_DIR: dir, MATCH_ARCHIVE_DIR: dir, STATE_DIR: dir,
-      PROFILES_FILE: join(dir, 'p.json'), QUESTS_FILE: join(dir, 'q.json'), METRICS_FILE: join(dir, 'm.json'),
+      PROFILES_FILE: join(dir, 'p.json'), QUESTS_FILE: join(dir, 'q.json'), METRICS_FILE: join(dir, 'm.json'), INVITES_FILE: join(dir, 'i.json'), SEALED_FILE: join(dir, 's.json'),
       RPC_URL: `http://127.0.0.1:${(node.address() as AddressInfo).port}/v2/${SECRET}`,
     },
   });

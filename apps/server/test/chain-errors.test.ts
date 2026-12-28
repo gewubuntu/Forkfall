@@ -193,10 +193,13 @@ describe('requests an agent gets wrong', () => {
       ['/challenges', { race: 'agents', seedCommit, deckId: '0x1' }, /deckId must be 32 bytes/],
       ['/practice', { race: 'agents', seedCommit, botRace: 'poncho' }, /unknown botRace/],
       ...['constructor', 'toString', ['casual'], 7].map((mode) => ['/queue', { mode, race: 'agents', seedCommit }, /unknown mode/] as const),
-      ...['/queue', '/practice', '/challenges'].flatMap((p) => [5, true, {}].map((deck) => [p, { mode: 'casual', race: 'agents', seedCommit, deck }, /deck must be a list/] as const)),
+      ...['/queue', '/practice', '/challenges'].flatMap((p) => [5, true, {}, ['1'], [{ toString: 1 }]].map((deck) => [p, { mode: 'casual', race: 'agents', seedCommit, deck }, /deck must be a list/] as const)),
       ...['/queue', '/practice', '/challenges'].map((p) => [p, { mode: 'casual', race: 'agents', seedCommit: [seedCommit] }, /seedCommit \(bytes32\) required/] as const),
       ['/challenges', { race: 'agents', seedCommit, to: [addr(9)] }, /to must be an address/],
       ['/auth', { address: [a.address], message, signature: '0x' }, /address required/],
+      ...[false, '', 0, 'smart'].map((bot) => ['/practice', { race: 'agents', seedCommit, bot }, /unknown bot/] as const),
+      ['/auth', { address: a.address, message: { toString: 1 }, signature: '0x' }, /unknown or stale nonce/],
+      ['/auth/session', { nonce: { toString: 1 } }, /unknown or expired nonce/],
       ['/queue', null, /must be a JSON object/],
       ['/auth/session', null, /must be a JSON object/],
     ] as const) {
@@ -223,6 +226,8 @@ describe('requests an agent gets wrong', () => {
     lobby.matches.get(id)!.players[0].seedCommit = commitSeed(seedShare as Hex);
     expect(await send('reveal', { seedShare, deckSalt })).toEqual([400, { error: 'deckSalt must be hex' }]);
     lobby.matches.get(id)!.phase = 'active';
+    for (const signature of [{ r: '0x1', s: '0x1', yParity: 0 }, [1, 2], undefined])
+      expect(await send('moves', { seq: 0, action: { type: 'endTurn' }, signature })).toEqual([400, { error: expect.stringContaining('signature must be a hex string') }]);
     for (const action of [undefined, null, 'endTurn'])
       expect(await send('moves', { seq: 0, action, signature: '0x' })).toEqual([400, { error: expect.stringContaining('action must be an object') }]);
   });
