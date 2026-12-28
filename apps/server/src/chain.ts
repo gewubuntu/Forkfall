@@ -51,6 +51,8 @@ export class Chain {
   readonly client?: PublicClient;
   readonly rpcUrl?: string;
   private lastSeason?: { season: number; at: number };
+  /** A read by recentSeason() in progress, shared by everyone who asks meanwhile. */
+  private seasonRead?: Promise<number>;
   /**
    * @param book address book from contracts/deployments/<chainId>.json (null = not deployed / off-chain)
    * @param rpcUrl enables on-chain checks; ignored without a book
@@ -83,7 +85,7 @@ export class Chain {
       const rpcChain = await this.client.getChainId();
       if (rpcChain !== this.book.chainId) r.errors.push(`RPC is on chain ${rpcChain}, address book is for ${this.book.chainId}`);
     } catch (e) {
-      r.errors.push(`RPC unreachable: ${(e as Error).message.split('\n')[0]}`);
+      r.errors.push(`RPC unreachable: ${String(forLog(e)).split('\n')[0]}`);
       r.ok = false;
       return r;
     }
@@ -146,13 +148,13 @@ export class Chain {
     if (!this.client || !last) return this.season();
     const age = Date.now() - last.at;
     if (age <= SEASON_KEEP_MS) return last.season;
-    last.at = Date.now(); // a failed read waits its turn too, so a down RPC isn't hammered
-    const read = this.season().catch((e) => {
+    this.seasonRead ??= this.season().catch((e) => {
       console.error(`could not read the season; still showing ${last.season}: ${publicError(e)}`);
+      last.at = Date.now(); // a failed read waits its turn too, so a down RPC isn't hammered
       return last.season;
-    });
+    }).finally(() => { this.seasonRead = undefined; });
     // Nobody waits for the refresh, unless the page would show what was true when somebody last asked, hours ago.
-    return age > 10 * SEASON_KEEP_MS ? read : last.season;
+    return age > 10 * SEASON_KEEP_MS ? this.seasonRead : last.season;
   }
   /** The player's ranked rating this season, or null off-chain (the contract reports START_RATING before any game). */
   async rating(season: number, player: Address): Promise<number | null> {

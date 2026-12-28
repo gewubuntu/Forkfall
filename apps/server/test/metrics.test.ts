@@ -195,6 +195,12 @@ describe('chain logs', () => {
     expect(asked).toEqual([[390, 399]]);
   });
 
+  it('doesn’t wait when the range is large: a thousand blocks would be half an hour', async () => {
+    const { chain, asked } = fakeChain([], 400); // 395 is the last safe block
+    await new Metrics({ now: () => NOON, chain, since: TODAY - 30, logBlocks: 1000 }).poll();
+    expect(asked).toEqual([[100, 395]]);
+  });
+
   it('ignores a METRICS_LOG_BLOCKS below 1 instead of reading one block at a time', async () => {
     for (const logBlocks of [-10, 0, 0.5, NaN]) {
       const { chain, asked } = fakeChain([], 20_000);

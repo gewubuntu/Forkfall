@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createServer } from 'node:http';
 import { connect, type AddressInfo } from 'node:net';
-import { ForkfallClient } from '@forkfall/sdk';
+import { commitSeed, ForkfallClient } from '@forkfall/sdk';
 import { encodeAbiParameters, encodeEventTopics, HttpRequestError, pad, parseAbiItem, toHex, type Address, type Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { Chain, metricsChain, publicError, revertReason, type AddressBook, type RefereeSettler } from '../src/chain.ts';
@@ -113,6 +113,14 @@ describe('when the RPC is down', () => {
     expect(await (await fetch(`${url}/v1/config`)).json()).toMatchObject({ season: 5 });
   });
 
+  it('makes everyone who comes back after those hours wait for it, not only the first', async () => {
+    const { chain } = await start();
+    expect(await chain.recentSeason()).toBe(4);
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 8 * 3600_000 });
+    rpc.season = 5;
+    expect(await Promise.all([chain.recentSeason(), chain.recentSeason()])).toEqual([5, 5]);
+  });
+
   it('reads the season once for any number of page loads', async () => {
     const { chain, url } = await start();
     await chain.season();
@@ -184,6 +192,11 @@ describe('requests an agent gets wrong', () => {
       ...['0x12', 'abc', 5].map((deckId) => ['/queue', { mode: 'casual', race: 'agents', seedCommit, deckId }, /deckId must be 32 bytes/] as const),
       ['/challenges', { race: 'agents', seedCommit, deckId: '0x1' }, /deckId must be 32 bytes/],
       ['/practice', { race: 'agents', seedCommit, botRace: 'poncho' }, /unknown botRace/],
+      ...['constructor', 'toString', ['casual'], 7].map((mode) => ['/queue', { mode, race: 'agents', seedCommit }, /unknown mode/] as const),
+      ...['/queue', '/practice', '/challenges'].flatMap((p) => [5, true, {}].map((deck) => [p, { mode: 'casual', race: 'agents', seedCommit, deck }, /deck must be a list/] as const)),
+      ...['/queue', '/practice', '/challenges'].map((p) => [p, { mode: 'casual', race: 'agents', seedCommit: [seedCommit] }, /seedCommit \(bytes32\) required/] as const),
+      ['/challenges', { race: 'agents', seedCommit, to: [addr(9)] }, /to must be an address/],
+      ['/auth', { address: [a.address], message, signature: '0x' }, /address required/],
       ['/queue', null, /must be a JSON object/],
       ['/auth/session', null, /must be a JSON object/],
     ] as const) {
@@ -193,16 +206,25 @@ describe('requests an agent gets wrong', () => {
     }
   });
 
-  it('includes a seed share that is no hex string', async () => {
-    const { url } = await start();
+  it('includes a seed share or salt that is no hex string, and a move that is no object', async () => {
+    const { url, lobby } = await start();
     vi.spyOn(Chain.prototype, 'isAgent').mockResolvedValue(false);
     const [a, b] = [0, 1].map(() => new ForkfallClient(url, privateKeyToAccount(generatePrivateKey())));
     await a.connect(); await b.connect();
     await a.queue({ mode: 'casual', race: 'agents' });
     const id = (await b.queue({ mode: 'casual', race: 'degens' })).matchId!;
     const token = (a as unknown as { token: string }).token;
-    const r = await fetch(`${url}/v1/matches/${id}/reveal`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ seedShare: 5, deckSalt: '0x11' }) });
-    expect([r.status, await r.json()]).toEqual([400, { error: expect.stringContaining('seedShare must be 32 bytes') }]);
+    const send = async (path: string, body: unknown) => {
+      const r = await fetch(`${url}/v1/matches/${id}/${path}`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      return [r.status, await r.json()];
+    };
+    expect(await send('reveal', { seedShare: 5, deckSalt: '0x11' })).toEqual([400, { error: expect.stringContaining('seedShare must be 32 bytes') }]);
+    const [seedShare, deckSalt] = ['0x' + '33'.repeat(32), ['0x11']];
+    lobby.matches.get(id)!.players[0].seedCommit = commitSeed(seedShare as Hex);
+    expect(await send('reveal', { seedShare, deckSalt })).toEqual([400, { error: 'deckSalt must be hex' }]);
+    lobby.matches.get(id)!.phase = 'active';
+    for (const action of [undefined, null, 'endTurn'])
+      expect(await send('moves', { seq: 0, action, signature: '0x' })).toEqual([400, { error: expect.stringContaining('action must be an object') }]);
   });
 });
 

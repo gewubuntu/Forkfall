@@ -76,9 +76,9 @@ function LightShell() {
 
 if (needsFullApp()) await import('./main.tsx');
 else {
+  captureRef(); // first: a click in the prerendered hero leaves this page, and an invite must not be lost with it
   // The landing page's hero is in the HTML already (landingFirstPaint in vite.config.ts): wait for its code here, so
   // React takes over from the same picture. A lazy page would show a spinner in between.
   if (location.pathname === '/') LandingNow = (await import('./pages/Landing.tsx')).Landing;
-  captureRef();
   createRoot(document.getElementById('root')!).render(<StrictMode><BrowserRouter><LightShell /></BrowserRouter></StrictMode>);
 }

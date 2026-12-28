@@ -48,3 +48,5 @@ When the diff fixes a bug that reached main and review should have caught, add a
 - viem's `e.message` in a response, snapshot or saved file: it quotes the RPC URL and key (#79).
 - Code in an async request handler outside its `try`: one odd request ends the process ("GET //").
 - A lazy page over a prerendered first paint: React's first commit is the fallback, so the picture flashes away (#80).
+- `body.x in TABLE` accepts "constructor", and `regex.test(body.x)` accepts `["0x…"]`: check the type, use `Object.hasOwn` (#80).
+- `void promise.then(…)` without a catch, or one bad item in a loop over all matches: the process or every other match stops (#80).

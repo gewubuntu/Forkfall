@@ -1,5 +1,5 @@
 import type { Action, Equipped, GameEvent, GameState, Race, Seat } from '@forkfall/engine';
-import type { Delegation, MatchLog, MatchResult, Mode } from '@forkfall/sdk';
+import { MODES, type Delegation, type MatchLog, type MatchResult, type Mode } from '@forkfall/sdk';
 import type { Address, Hex, LocalAccount } from 'viem';
 import type { Chain, LeagueOps, RefereeSettler } from '../chain.ts';
 import type { StateStore } from '../state.ts';
@@ -7,6 +7,12 @@ import type { StateStore } from '../state.ts';
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
+
+/** What an agent may send in a request body is anything JSON can hold, so these check the type before the form. */
+export const isBytes32 = (x: unknown): x is Hex => typeof x === 'string' && /^0x[0-9a-fA-F]{64}$/.test(x);
+export const isAddressText = (x: unknown): x is Address => typeof x === 'string' && /^0x[0-9a-fA-F]{40}$/.test(x);
+/** A mode of ours, not a name every object has ("constructor"). */
+export const isMode = (x: unknown): x is Mode => typeof x === 'string' && Object.hasOwn(MODES, x);
 
 export type BotKind = 'greedy' | 'random';
 

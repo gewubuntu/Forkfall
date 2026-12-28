@@ -5,7 +5,7 @@ import { brotliCompressSync, gzipSync, constants as zlibConstants } from 'node:z
 import { extname, join, normalize } from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { getAddress, isAddress, verifyMessage, type Address, type Hex } from 'viem';
-import { ApiError, type Lobby } from './lobby.ts';
+import { ApiError, isAddressText, type Lobby } from './lobby.ts';
 import { verifySessionLogin } from './auth.ts';
 import { EXPLORER, forLog, isChainError, publicError, type AddressBook } from './chain.ts';
 import { remember } from './remember.ts';
@@ -196,7 +196,7 @@ export function createApi(lobby: Lobby, opts: { staticDir?: string; ratePerSec?:
         return { message: loginMessage(getAddress(a), nonce), nonce };
       }
       case 'POST /auth': {
-        if (!isAddress(body.address ?? '')) throw new ApiError(400, 'address required');
+        if (!isAddressText(body.address) || !isAddress(body.address)) throw new ApiError(400, 'address required');
         const address = getAddress(body.address);
         // Every nonce stands on its own: someone else asking for one with this address doesn't cancel it.
         const nonce = /\nnonce: ([0-9a-f]{24})$/.exec(String(body.message ?? ''))?.[1] ?? '';

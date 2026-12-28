@@ -12,7 +12,7 @@ import { CHALLENGE_REVEAL_MS, Challenges } from './lobby/challenges.ts';
 import { LeagueCharges } from './lobby/league.ts';
 import { Matchmaker } from './lobby/matchmaking.ts';
 import {
-  ApiError, archivedSeats,
+  ApiError, archivedSeats, isBytes32,
   type ArchivedMatch, type ArchiveSummary, type BotKind, type Challenge, type LobbyOptions, type Match, type SavedLobby,
   type SavedMatch, type Seatholder,
 } from './lobby/types.ts';
@@ -26,8 +26,6 @@ export { CHALLENGE_REVEAL_MS, CHALLENGE_TTL_MS, MAX_INCOMING_CHALLENGES, MAX_OPE
 
 /** A charged league match still unsettled this long after it ended is cancelled and its fees refunded. */
 export const LEAGUE_SETTLE_TIMEOUT_MS = 6 * 60 * 60_000;
-
-const isBytes32 = (x: unknown): x is Hex => typeof x === 'string' && /^0x[0-9a-fA-F]{64}$/.test(x);
 
 /**
  * The referee. Runs the one rules engine, verifies each EIP-712-signed move against the
@@ -92,6 +90,7 @@ export class Lobby {
       return { deck: d.cardIds, deckId };
     }
     if (ranked && this.opts.chain.online) throw new ApiError(400, 'ranked play needs a deckId registered in DeckRegistry');
+    if (deck != null && !Array.isArray(deck)) throw new ApiError(400, 'deck must be a list of card ids');
     const list = deck ?? starterDeck(race);
     const chk = validateDeck(race, list, ranked);
     if (!chk.ok) throw new ApiError(400, chk.errors.join('; '));
@@ -131,7 +130,7 @@ export class Lobby {
 
   /** Casual match vs a house bot. The bot is badged as an agent and sees only its own view. */
   async practice(address: Address, body: { race: Race; deck?: number[]; seedCommit: Hex; bot?: BotKind; botRace?: Race }, agent: boolean) {
-    if (!/^0x[0-9a-fA-F]{64}$/.test(body.seedCommit ?? '')) throw new ApiError(400, 'seedCommit (bytes32) required');
+    if (!isBytes32(body.seedCommit)) throw new ApiError(400, 'seedCommit (bytes32) required');
     const { deck } = await this.resolveDeck(address, 'casual', body.race, body.deck);
     const botRace = body.botRace ?? RACES[Math.floor(Math.random() * 4)];
     if (!RACES.includes(botRace)) throw new ApiError(400, 'unknown botRace');
@@ -179,7 +178,7 @@ export class Lobby {
     const p = m.players[seat];
     if (!isBytes32(seedShare)) throw new ApiError(400, 'seedShare must be 32 bytes in hex (0x…)');
     if (commitSeed(seedShare) !== p.seedCommit) throw new ApiError(400, 'seed share does not match commitment');
-    if (!/^0x[0-9a-fA-F]{2,64}$/.test(deckSalt ?? '')) throw new ApiError(400, 'deckSalt must be hex');
+    if (typeof deckSalt !== 'string' || !/^0x[0-9a-fA-F]{2,64}$/.test(deckSalt)) throw new ApiError(400, 'deckSalt must be hex');
     p.seedShare = seedShare;
     p.deckSalt = deckSalt;
     this.save(m);
@@ -230,6 +229,7 @@ export class Lobby {
     const seat = this.seatOf(m, address);
     if (seat === null) throw new ApiError(403, 'not a player in this match');
     if (seq !== m.moves.length) throw new ApiError(409, `stale seq: expected ${m.moves.length}`);
+    if (!action || typeof action !== 'object') throw new ApiError(400, 'action must be an object: {"type": "endTurn"}');
     const aHash = actionHash(action);
     const digest = moveDigest(this.domain, { matchId, seq, prevHash: m.head, actionHash: aHash });
     const signer = await recoverAddress({ hash: digest, signature }).catch(() => null);
@@ -278,7 +278,7 @@ export class Lobby {
       deckA: a.deckId, deckB: b.deckId, mode: MODES[m.mode], season: m.season, turns: s.turn, logHash: m.head,
     };
     // The referee attests every result it refereed; house bots co-sign right away too.
-    void this.houseSignResult(m).then(() => this.changed(m));
+    this.houseSignResult(m).then(() => this.changed(m)).catch((e) => this.trouble(m, e)); // stepBots tries again
   }
 
 
@@ -316,35 +316,46 @@ export class Lobby {
     }
   }
 
-  /** Drive house bots. Returns true if a bot moved. */
+  /** Drive house bots. Returns true if a bot moved. A match that fails is logged and left; the others play on. */
   async stepBots(): Promise<boolean> {
     let moved = false;
     for (const m of this.matches.values()) {
-      // Finished: only a backstop for a missing house signature (finish() normally signs). Saved, so it's archived.
-      if (m.phase === 'ended') {
-        if (this.needsHouseSig(m)) { await this.houseSignResult(m); this.changed(m); }
-        continue;
-      }
-      if (m.phase !== 'active') continue;
-      const seat = m.state!.active;
-      const p = m.players[seat];
-      if (!p.bot) continue;
-      const snap = this.snapshot(m, p.address);
-      const action = p.bot === 'random' ? pickRandom(snap) : viewGreedy(snap);
-      const seq = m.moves.length;
-      const sig = await this.opts.house.signTypedData({
-        domain: this.domain, types: MOVE_TYPES, primaryType: 'Move',
-        message: { matchId: m.id, seq, prevHash: m.head, actionHash: actionHash(action) },
-      });
-      // The player may have moved while this was signed (a concede is legal in the bot's turn): try again next step.
-      if (m.phase !== 'active' || m.moves.length !== seq) continue;
-      this.apply(m, seat, action, sig);
-      moved = true;
+      try { if (await this.stepBot(m)) moved = true; } catch (e) { this.trouble(m, e); }
     }
     return moved;
   }
 
-  /** The house still owes a signature on this result: the referee's, or a house bot's. */
+  private async stepBot(m: Match): Promise<boolean> {
+    // Finished: only a backstop for a missing house signature (finish() normally signs). Saved, so it's archived.
+    if (m.phase === 'ended') {
+      if (this.needsHouseSig(m)) { await this.houseSignResult(m); this.changed(m); }
+      return false;
+    }
+    if (m.phase !== 'active') return false;
+    const seat = m.state!.active;
+    const p = m.players[seat];
+    if (!p.bot) return false;
+    const snap = this.snapshot(m, p.address);
+    const action = p.bot === 'random' ? pickRandom(snap) : viewGreedy(snap);
+    const seq = m.moves.length;
+    const sig = await this.opts.house.signTypedData({
+      domain: this.domain, types: MOVE_TYPES, primaryType: 'Move',
+      message: { matchId: m.id, seq, prevHash: m.head, actionHash: actionHash(action) },
+    });
+    // The player may have moved while this was signed (a concede is legal in the bot's turn): try again next step.
+    if (m.phase !== 'active' || m.moves.length !== seq) return false;
+    this.apply(m, seat, action, sig);
+    return true;
+  }
+
+  /** Matches already reported by trouble(): they are tried again every step, and once is enough for the log. */
+  private troubled = new WeakSet<Match>();
+  private trouble(m: Match, e: unknown) {
+    if (this.troubled.has(m)) return;
+    this.troubled.add(m);
+    console.error(`match ${m.id}: the house could not act`, e);
+  }
+
   private needsHouseSig(m: Match): boolean {
     return !!m.result && (!m.refereeSig || m.players.some((p) => p.bot && !p.resultSig));
   }

@@ -108,6 +108,13 @@ test('the hero that comes with the page stays on screen until its code takes ove
   expect(await page.evaluate(() => [...new Set((window as unknown as { seen: string[] }).seen)])).toEqual(['hero']);
 });
 
+test('an invite is kept when the visitor clicks before the page’s code is there', async ({ page }) => {
+  const inviter = '0x00000000000000000000000000000000000000aa';
+  await page.route(/\/assets\/Landing-.*\.js/, async (r) => { await new Promise((ok) => setTimeout(ok, 3000)); await r.continue().catch(() => {}); });
+  await page.goto(`/?ref=${inviter}`, { waitUntil: 'commit' });
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('ff.ref')), { timeout: 2500 }).toContain(inviter);
+});
+
 test('each race band starts a run with that race picked', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('region', { name: 'The four races' }).getByRole('link', { name: /^Prophets/ }).click();

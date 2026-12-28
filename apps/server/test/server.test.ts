@@ -1,8 +1,8 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { AddressInfo } from 'node:net';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { encodeErrorResult, getContractError, RawContractError, recoverTypedDataAddress, type Address, type Hex } from 'viem';
-import { ForkfallClient, runMatch, RESULT_TYPES, MOVE_TYPES, actionHash, agentLeagueAbi, matchSettlementAbi, replayLog, verifyMoveSignatures, ZERO32, type MatchLog } from '@forkfall/sdk';
+import { ForkfallClient, runMatch, RESULT_TYPES, MOVE_TYPES, actionHash, agentLeagueAbi, commitSeed, matchSettlementAbi, replayLog, verifyMoveSignatures, ZERO32, type MatchLog } from '@forkfall/sdk';
 import { Chain, revertReason } from '../src/chain.ts';
 import { createApi } from '../src/http.ts';
 import { Lobby } from '../src/lobby.ts';
@@ -60,6 +60,30 @@ describe('referee server', () => {
       expect([a.address, b.address]).toContain(signer);
       prev = mv.head;
     }
+  });
+
+  it('keeps playing the other matches when the house can’t sign for one of them', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const house = privateKeyToAccount(generatePrivateKey());
+    const own = new Lobby({ chain: new Chain(null), house, now: () => clock });
+    const matches = await Promise.all([0, 1].map(async (i) => {
+      const player = privateKeyToAccount(generatePrivateKey()).address;
+      const seedShare = `0x${String(i + 1).repeat(64)}` as Hex;
+      const { matchId } = await own.practice(player, { race: 'agents', seedCommit: commitSeed(seedShare) }, false);
+      own.reveal(player, matchId, seedShare, '0x11');
+      return own.get(matchId);
+    }));
+    // No such mode: its result can't be signed. (A match made with the mode "constructor" used to end the process here.)
+    matches[0].mode = 'constructor' as never;
+    clock += 3 * 200_000; // the house and the player both run out of time, again and again, until the match is forfeit
+    for (let i = 0; i < 8 && matches[0].phase !== 'ended'; i++) { own.tick(); clock += 200_000; }
+    expect(matches.map((m) => m.phase)).toEqual(['ended', 'ended']);
+    await vi.waitFor(() => expect(log).toHaveBeenCalled());
+    matches[1].refereeSig = undefined; // as after a restart that came before the signature
+    await own.stepBots(); await own.stepBots();
+    expect(matches[1].refereeSig).toMatch(/^0x/);
+    expect(log).toHaveBeenCalledTimes(1); // not once per step
+    log.mockRestore();
   });
 
   it('practice vs house bot plays to completion', async () => {

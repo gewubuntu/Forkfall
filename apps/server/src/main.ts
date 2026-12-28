@@ -65,7 +65,7 @@ const stateDir = env.STATE_DIR || join(archiveDir, 'state');
 const store = env.PERSIST_STATE === '0' ? null : new StateStore(stateDir);
 
 if (chain.online) {
-  const pf = await chain.preflight(house.address);
+  const pf = await chain.preflight(house.address).catch((e) => fail([`could not check the contracts: ${String(forLog(e))}`]));
   for (const w of pf.warnings) console.warn(`  warning: ${w}`);
   if (!pf.ok) fail(pf.errors);
 }
@@ -300,7 +300,7 @@ const port = Number(env.PORT || 8787);
 server.listen(port, () => {
   console.log(`Forkfall referee listening on http://localhost:${port}`);
   const name = chain.chainId === BASE_SEPOLIA ? 'Base Sepolia' : chain.chainId === ANVIL ? 'local Anvil' : `chain ${chain.chainId}`;
-  console.log(`  hub: ${name} (${chain.chainId}) · ${chain.online ? `on-chain checks ON via ${rpcUrl}` : 'OFF-CHAIN mode: no deck/agent/human checks, results cannot settle'}`);
+  console.log(`  hub: ${name} (${chain.chainId}) · ${chain.online ? `on-chain checks ON via ${new URL(rpcUrl!).host}` : 'OFF-CHAIN mode: no deck/agent/human checks, results cannot settle'}`);
   if (chain.book) {
     const ex = EXPLORER[chain.chainId];
     console.log(`  MatchSettlement ${chain.settlement}${ex ? `  ${ex}/address/${chain.settlement}` : ''}`);
