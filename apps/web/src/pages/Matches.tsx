@@ -89,6 +89,7 @@ function History() {
   const needsAction = (m: MatchSummary) => {
     if (m.phase === 'active' || m.phase === 'reveal') return true;
     if (m.phase !== 'ended' || settled.get(m.matchId)) return false;
+    if (m.mode === 'league' && m.referee?.state === 'failed') return false; // the referee's to retry or refund
     return !m.resultSigned[seatOf(m)] || (!!contracts && m.settlement === 'ready');
   };
   const shown = all.filter((m) =>
@@ -150,14 +151,14 @@ function MatchRow({ m, seat, settled, onchain, busy, onSign, onSettle }: {
   const signed = m.resultSigned[seat];
 
   const ref = m.referee;
-  /** Both signed: the players can settle it themselves, also when the referee tried and couldn't. */
+  /** Both signed: the players can settle it themselves, also when the referee tried and couldn't (League: it refunds). */
   const canSettle = onchain && signed && m.settlement === 'ready';
   const iWon = outcome.cls === 'win';
   let status: React.ReactNode;
   if (live) status = <Link className="btn btn-primary" to={`/match/${m.matchId}`}>Resume</Link>;
   else if (settled) status = <span className="st ok">✓ Settled on-chain{ref?.state === 'settled' ? ' by referee' : ''}</span>;
   else if (ref?.state === 'submitting') status = <span className="st muted"><span className="spinner" /> Referee settling…</span>;
-  else if (ref?.state === 'failed' && !canSettle) {
+  else if (ref?.state === 'failed' && (!canSettle || m.mode === 'league')) {
     status = <span className="st warn" title={ref.error}>Referee couldn’t settle{ref.willRetry ? ' · retrying' : ''}</span>;
   } else if (!signed) status = <button className="btn btn-primary" onClick={onSign} disabled={busy}>{busy ? <span className="spinner" /> : 'Sign result'}</button>;
   else if (!onchain) status = <span className="st muted">Signed · off-chain server</span>;

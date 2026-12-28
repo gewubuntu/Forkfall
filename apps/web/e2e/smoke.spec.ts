@@ -169,12 +169,13 @@ test('a match both have signed keeps its settle button when the referee tried an
   await page.route('**/v1/matches?*', (r) => r.fulfill({ json: { matches: [
     match(1, { resultSigned: [true, true], settlement: 'ready' }),
     match(2, { resultSigned: [true, false], settlement: 'referee' }),
+    match(3, { resultSigned: [true, true], settlement: 'ready', mode: 'league' }), // refunded: the contract takes no result any more
   ] } }));
   await page.goto('/play');
   await signIn(page);
   await page.goto('/matches');
   const rows = page.locator('.match-row');
-  await expect(rows).toHaveCount(2);
+  await expect(rows).toHaveCount(3);
   await expect(rows.first().getByRole('button', { name: 'Settle on-chain' })).toBeVisible();
-  await expect(rows.last().getByText('Referee couldn’t settle')).toBeVisible();
+  for (const n of [1, 2]) await expect(rows.nth(n).getByText('Referee couldn’t settle')).toBeVisible();
 });
