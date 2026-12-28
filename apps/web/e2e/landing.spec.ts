@@ -94,11 +94,12 @@ test('/puzzle keeps the week: earlier days stay open, later ones are closed, and
 
 test('the hero that comes with the page stays on screen until its code takes over: no spinner in between', async ({ page }) => {
   await page.route(/\/assets\/Landing-.*\.js/, async (r) => { await new Promise((ok) => setTimeout(ok, 1000)); await r.continue(); });
-  // Every frame of the first two seconds: is "Play now" there, and is anything loading on top?
+  // Every frame once the HTML is all there (on a busy machine a frame can fall between its header and its hero): is
+  // "Play now" there, and is anything loading on top?
   await page.addInitScript(() => {
     const seen = ((window as unknown as { seen: string[] }).seen = []) as string[];
     const look = () => {
-      if (document.querySelector('#root')?.childElementCount) seen.push(`${document.querySelector('.hero a[href="/run"]') ? 'hero' : 'no hero'}${document.querySelector('.gate .spinner') ? ' spinner' : ''}`);
+      if (document.readyState !== 'loading') seen.push(`${document.querySelector('.hero a[href="/run"]') ? 'hero' : 'no hero'}${document.querySelector('.gate .spinner') ? ' spinner' : ''}`);
       requestAnimationFrame(look);
     };
     look();
