@@ -273,12 +273,13 @@ describe('referee auto-settlement', () => {
   const calls: { matchId: Hex; winnerSig: Hex }[] = [];
   const onchain = new Set<Hex>();
   const looked: Address[] = [];
+  const asked: Hex[] = [];
   const smart = new Set<Address>();
   let rpcDown = false;
   let failNext = 0;
   let t = 5_000_000;
   const settler = {
-    isSettled: async (id: Hex) => onchain.has(id),
+    isSettled: async (id: Hex) => { asked.push(id); return onchain.has(id); },
     settleByReferee: async (r: { matchId: Hex }, winnerSig: Hex) => {
       calls.push({ matchId: r.matchId, winnerSig });
       if (failNext > 0) { failNext--; throw new Error('InvalidDeck(0xabc)'); }
@@ -392,6 +393,20 @@ describe('referee auto-settlement', () => {
     t += 60_001;
     expect((await lob.settleDue()).settled).toEqual([matchId]);
     expect(calls.at(-1)).toEqual({ matchId, winnerSig: m.players[1].resultSig });
+  });
+
+  it('settles for a loser whose smart wallet doesn’t exist yet, and stops looking at the others after a week', async () => {
+    const [undeployed, plain, done] = [await concededMatch(['a', 'b']), await concededMatch(['a', 'b']), await concededMatch(['a', 'b'])];
+    lob.get(undeployed.matchId).players[0].resultSig = `0x${'11'.repeat(300)}${'6492'.repeat(16)}`; // no code yet, and no ordinary signature
+    onchain.add(done.matchId); // by its players
+    const settled = [];
+    looked.length = 0;
+    asked.length = 0;
+    for (let h = 0; h < 10 * 24; h++) { t += 3600_000; settled.push(...(await lob.settleDue()).settled); }
+    expect(settled).toEqual([undeployed.matchId]);
+    // 1, 2, 4, 8, 16 and 32 hours, then daily up to a week.
+    expect(looked.filter((x) => x === plain.a.address)).toHaveLength(11);
+    expect(asked.filter((x) => x === done.matchId)).toHaveLength(1);
   });
 
   it('retries a failed settlement with backoff, then gives up after 3 attempts', async () => {

@@ -151,3 +151,30 @@ test('a concede lands even when the page lags behind the bot', async ({ page }) 
   await page.waitForURL((u) => /\/match\/0x[0-9a-f]{64}/.test(u.href) && u.href !== old);
   await expect(page.getByRole('button', { name: 'Concede', exact: true }).first()).toBeVisible();
 });
+
+test('a match both have signed keeps its settle button when the referee tried and failed', async ({ page }) => {
+  const wallet = privateKeyToAccount(generatePrivateKey());
+  await installTestWallet(page, wallet, HUB_CHAIN);
+  // As a referee with contracts would answer. No chain is there to read from, and the row doesn't need one.
+  await page.route((url) => url.hostname !== '127.0.0.1', (r) => r.abort());
+  await page.route('**/v1/config', async (r) => {
+    const config = await (await r.fetch()).json() as object;
+    await r.fulfill({ json: { ...config, onchain: true, contracts: { MatchSettlement: `0x${'1'.repeat(40)}` } } });
+  });
+  const match = (n: number, over: object) => ({
+    matchId: `0x${String(n).repeat(64)}`, mode: 'casual', phase: 'ended', turn: 9, season: 0, createdAt: Date.now() - n * 1e6, endedAt: Date.now() - n * 1e6, endReason: 'treasury', practice: false,
+    players: [{ address: wallet.address, race: 'agents', agent: false, deckId: '0x' }, { address: `0x${'2'.repeat(40)}`, race: 'degens', agent: false, deckId: '0x' }],
+    winner: wallet.address, referee: { state: 'failed', error: 'no gas', willRetry: false }, ...over,
+  });
+  await page.route('**/v1/matches?*', (r) => r.fulfill({ json: { matches: [
+    match(1, { resultSigned: [true, true], settlement: 'ready' }),
+    match(2, { resultSigned: [true, false], settlement: 'referee' }),
+  ] } }));
+  await page.goto('/play');
+  await signIn(page);
+  await page.goto('/matches');
+  const rows = page.locator('.match-row');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first().getByRole('button', { name: 'Settle on-chain' })).toBeVisible();
+  await expect(rows.last().getByText('Referee couldn’t settle')).toBeVisible();
+});

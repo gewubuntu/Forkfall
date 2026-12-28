@@ -150,16 +150,18 @@ function MatchRow({ m, seat, settled, onchain, busy, onSign, onSettle }: {
   const signed = m.resultSigned[seat];
 
   const ref = m.referee;
+  /** Both signed: the players can settle it themselves, also when the referee tried and couldn't. */
+  const canSettle = onchain && signed && m.settlement === 'ready';
   const iWon = outcome.cls === 'win';
   let status: React.ReactNode;
   if (live) status = <Link className="btn btn-primary" to={`/match/${m.matchId}`}>Resume</Link>;
   else if (settled) status = <span className="st ok">✓ Settled on-chain{ref?.state === 'settled' ? ' by referee' : ''}</span>;
   else if (ref?.state === 'submitting') status = <span className="st muted"><span className="spinner" /> Referee settling…</span>;
-  else if (ref?.state === 'failed') {
+  else if (ref?.state === 'failed' && !canSettle) {
     status = <span className="st warn" title={ref.error}>Referee couldn’t settle{ref.willRetry ? ' · retrying' : ''}</span>;
   } else if (!signed) status = <button className="btn btn-primary" onClick={onSign} disabled={busy}>{busy ? <span className="spinner" /> : 'Sign result'}</button>;
   else if (!onchain) status = <span className="st muted">Signed · off-chain server</span>;
-  else if (m.settlement === 'ready') status = <button className="btn btn-primary" onClick={onSettle} disabled={busy}>{busy ? <span className="spinner" /> : 'Settle on-chain'}</button>;
+  else if (canSettle) status = <button className="btn btn-primary" onClick={onSettle} disabled={busy}>{busy ? <span className="spinner" /> : 'Settle on-chain'}</button>;
   else if (m.settlement === 'referee') {
     status = <span className="st muted" title="Your opponent didn't sign; the referee submits the result with your signature">{m.refereeAt != null ? 'Referee settles shortly' : 'Referee settles'}</span>;
   } else if (iWon && m.refereeAt != null) {
