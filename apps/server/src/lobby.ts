@@ -27,6 +27,8 @@ export { CHALLENGE_REVEAL_MS, CHALLENGE_TTL_MS, MAX_INCOMING_CHALLENGES, MAX_OPE
 
 /** A charged league match still unsettled this long after it ended is cancelled and its fees refunded. */
 export const LEAGUE_SETTLE_TIMEOUT_MS = 6 * 60 * 60_000;
+/** A fully signed match its players haven't settled is looked after this long (see loserRefused). */
+const SETTLE_WATCH_MS = 7 * 24 * 60 * 60_000;
 
 /**
  * The referee. Runs the one rules engine, verifies each EIP-712-signed move against the
@@ -573,8 +575,13 @@ export class Lobby {
       if (r && (r.state !== 'failed' || r.attempts >= maxAttempts || (r.retryAt ?? 0) > this.now())) continue;
       let s;
       try { s = this.settlement(m.id); } catch { continue; } // still waiting for the winner's signature
-      // Fully signed: players settle it themselves, except league matches, which the referee submits.
-      if (!('winnerSig' in s) && m.mode !== 'league') continue;
+      // Fully signed: players settle it themselves, except league matches, which the referee submits. The loser's
+      // signature is never what a loss depends on: the winner's is enough for the contract when the referee sends it.
+      let winnerSig = 'winnerSig' in s ? s.winnerSig : undefined;
+      const signed = 'sigA' in s ? s : null;
+      if (signed && (m.mode === 'league' || await this.loserRefused(m, signed, settler)))
+        winnerSig = m.players.find((p) => p.address === m.result!.winner)?.resultSig;
+      if (!winnerSig && m.mode !== 'league') continue;
       // Never submit a result whose archive doesn't load and replay to it (an unloaded match isn't verified yet).
       try { this.full(m); } catch (e) {
         const error = publicError(e);
@@ -588,9 +595,9 @@ export class Lobby {
         if (await settler.isSettled(m.id, m.result.playerA, m.result.playerB)) {
           m.referee = { ...m.referee, state: 'settled' };
         } else {
-          const tx = 'winnerSig' in s
-            ? await settler.settleByReferee(m.result, s.winnerSig)
-            : await settler.settle(m.result, s.sigA, s.sigB, s.refereeSig);
+          const tx = winnerSig
+            ? await settler.settleByReferee(m.result, winnerSig)
+            : await settler.settle(m.result, signed!.sigA, signed!.sigB, signed!.refereeSig);
           m.referee = { ...m.referee, state: 'settled', tx };
         }
         out.settled.push(m.id);
@@ -602,10 +609,6 @@ export class Lobby {
           m.referee = { state: 'failed', attempts: maxAttempts, error };
           this.refundLeague(m, error);
         } else {
-          // A smart wallet may take its signature back after it was checked. When that is the loser, the winner's
-          // signature is enough, so the loss still counts.
-          const loser = m.players.find((p) => p.address !== m.result!.winner)!;
-          if (m.result.winner !== ZERO_ADDRESS && error.toLowerCase().includes(`badsignature(${loser.address.toLowerCase()})`)) loser.resultSig = undefined;
           m.referee = { state: 'failed', attempts, error, retryAt: attempts < maxAttempts ? this.now() + 60_000 * attempts : undefined };
         }
         out.failed.push({ matchId: m.id, error });
@@ -613,6 +616,31 @@ export class Lobby {
       this.changed(m);
     }
     return out;
+  }
+
+  /** Fully signed matches: how often settling was tried for free, and whether the loser's signature was refused. */
+  private tried = new WeakMap<Match, { times: number; refused: boolean }>();
+  /**
+   * Whether the contract refuses the loser's signature on a fully signed result, so that no player can settle it. A
+   * smart wallet decides for itself what it signed, and may change its mind after we checked. Asked after 1, 2, 4, 8…
+   * grace periods, for a week or until the match is settled; a refusal is remembered, whatever is signed later.
+   */
+  private async loserRefused(m: Match, s: { sigA: Hex; sigB: Hex; refereeSig: Hex }, settler: RefereeSettler): Promise<boolean> {
+    const r = m.result!;
+    if (r.winner === ZERO_ADDRESS || m.endedAt === undefined) return false;
+    const t = this.tried.get(m) ?? { times: 0, refused: false };
+    if (t.refused) return true;
+    const age = this.now() - m.endedAt;
+    const first = Math.max(this.graceMs, 60_000);
+    if (age < first * 2 ** t.times || age > SETTLE_WATCH_MS) return false;
+    while (age >= first * 2 ** t.times) t.times++;
+    this.tried.set(m, t);
+    try {
+      if (await settler.isSettled(m.id, r.playerA, r.playerB)) { t.times = Infinity; return false; }
+      const refused = await settler.refuses(r, s.sigA, s.sigB, s.refereeSig);
+      t.refused = !!refused && refused.toLowerCase() !== r.winner.toLowerCase();
+    } catch (e) { console.error(`match ${m.id}: could not try to settle it`, forLog(e)); } // asked again later
+    return t.refused;
   }
 
   /**

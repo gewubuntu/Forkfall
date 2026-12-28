@@ -50,3 +50,4 @@ When the diff fixes a bug that reached main and review should have caught, add a
 - A lazy page over a prerendered first paint: React's first commit is the fallback, so the picture flashes away (#80).
 - `body.x in TABLE` accepts "constructor", and `regex.test(body.x)` accepts `["0x…"]`: check the type, use `Object.hasOwn` (#80).
 - `void promise.then(…)` without a catch, or one bad item in a loop over all matches: the process or every other match stops (#80).
+- Something the loser of a match sends or withholds (a signature, a reveal) that keeps the result from settling (#80).

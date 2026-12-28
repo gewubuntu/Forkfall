@@ -76,6 +76,7 @@ function fakeSettler() {
       isSettled: async () => false,
       settleByReferee: async (r: { matchId: Hex }) => { submitted.push(r.matchId); return ('0x' + 'ab'.repeat(32)) as Hex; },
       settle: async (r: { matchId: Hex }) => { submitted.push(r.matchId); return ('0x' + 'cd'.repeat(32)) as Hex; },
+      refuses: async () => null,
     },
   };
 }

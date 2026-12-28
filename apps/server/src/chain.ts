@@ -182,14 +182,16 @@ export class Chain {
   }
 }
 
-/** Referee writes: settle a result with only the winner's signature when the loser never signs. */
+/** Referee writes: settle a result with only the winner's signature when the loser never signs, or signs badly. */
 export interface RefereeSettler {
   /** Settled on-chain for these players (a casual result under the same id between other players doesn't count). */
   isSettled(matchId: Hex, playerA: Address, playerB: Address): Promise<boolean>;
   /** Submits `settleByReferee` and resolves with the tx hash once it is mined successfully. */
   settleByReferee(result: MatchResult, winnerSig: Hex): Promise<Hex>;
-  /** Submits a fully signed result (`settle`); used for league matches, where agents don't settle themselves. */
+  /** Submits a fully signed result (`settle`); used for league draws, where agents don't settle themselves. */
   settle(result: MatchResult, sigA: Hex, sigB: Hex, refereeSig: Hex): Promise<Hex>;
+  /** Tries `settle` without sending it: the player whose signature the contract refuses, or null. */
+  refuses(result: MatchResult, sigA: Hex, sigB: Hex, refereeSig: Hex): Promise<Address | null>;
 }
 
 /** Simulate (so reverts surface with their reason and cost no gas), send, wait for success. */
@@ -312,6 +314,16 @@ export function refereeSettler(chain: Chain, referee: LocalAccount): RefereeSett
       client.readContract({ address, abi: matchSettlementAbi, functionName: 'settledFor', args: [matchId, playerA, playerB] }),
     settleByReferee: (result, winnerSig) => send(address, matchSettlementAbi, 'settleByReferee', [forContract(result), winnerSig]),
     settle: (result, sigA, sigB, refereeSig) => send(address, matchSettlementAbi, 'settle', [forContract(result), sigA, sigB, refereeSig]),
+    refuses: async (result, sigA, sigB, refereeSig) => {
+      try {
+        await client.simulateContract({ account: referee, address, abi: matchSettlementAbi, functionName: 'settle', args: [forContract(result), sigA, sigB, refereeSig] });
+      } catch (e) {
+        const { data } = (e instanceof BaseError && e.walk((x) => x instanceof ContractFunctionRevertedError) || {}) as Partial<ContractFunctionRevertedError>;
+        if (data?.errorName === 'BadSignature') return data.args![0] as Address;
+        if (!data) throw e; // no answer from the contract
+      }
+      return null;
+    },
   };
 }
 

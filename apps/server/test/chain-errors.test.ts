@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createServer } from 'node:http';
 import { connect, type AddressInfo } from 'node:net';
-import { commitSeed, ForkfallClient } from '@forkfall/sdk';
-import { encodeAbiParameters, encodeEventTopics, HttpRequestError, pad, parseAbiItem, toHex, type Address, type Hex } from 'viem';
+import { commitSeed, ForkfallClient, matchSettlementAbi } from '@forkfall/sdk';
+import { encodeAbiParameters, encodeErrorResult, encodeEventTopics, HttpRequestError, pad, parseAbiItem, toHex, type Address, type Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
-import { Chain, metricsChain, publicError, revertReason, type AddressBook, type RefereeSettler } from '../src/chain.ts';
+import { Chain, metricsChain, publicError, refereeSettler, revertReason, type AddressBook, type RefereeSettler } from '../src/chain.ts';
 import { createApi } from '../src/http.ts';
 import { Lobby } from '../src/lobby.ts';
 import { Profiles } from '../src/profiles.ts';
@@ -21,7 +21,7 @@ const book: AddressBook = {
 };
 
 /** A JSON-RPC node that answers what the tests ask for, counts the calls, and can go down like a plan out of quota. */
-const rpc = { up: true, season: 4, calls: [] as string[], logs: [] as unknown[] };
+const rpc = { up: true, season: 4, calls: [] as string[], logs: [] as unknown[], revert: undefined as Hex | undefined };
 const node = createServer((req, res) => {
   let body = '';
   req.on('data', (c) => { body += c; });
@@ -29,6 +29,10 @@ const node = createServer((req, res) => {
     const { id, method } = JSON.parse(body) as { id: number; method: string };
     rpc.calls.push(method);
     if (!rpc.up) { res.writeHead(400).end('Monthly capacity limit exceeded.'); return; }
+    if (rpc.revert && method === 'eth_call') {
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id, error: { code: 3, message: 'execution reverted', data: rpc.revert } }));
+      return;
+    }
     const result = method === 'eth_call' ? pad(toHex(rpc.season)) : method === 'eth_getLogs' ? rpc.logs : method === 'eth_getBlockByNumber' ? { timestamp: '0x64', transactions: [] } : null;
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id, result }));
   });
@@ -42,7 +46,7 @@ beforeAll(async () => {
 });
 afterAll(() => { for (const s of servers) s.close(); });
 beforeEach(() => {
-  Object.assign(rpc, { up: true, season: 4, calls: [], logs: [] });
+  Object.assign(rpc, { up: true, season: 4, calls: [], logs: [], revert: undefined });
   vi.spyOn(console, 'error').mockImplementation(() => {});
   return () => { vi.restoreAllMocks(); vi.useRealTimers(); };
 });
@@ -132,7 +136,7 @@ describe('when the RPC is down', () => {
   it('keeps the key out of match snapshots when a settlement fails', async () => {
     const chainDown = new HttpRequestError({ url: rpcUrl, body: { method: 'eth_call' }, details: 'Monthly capacity limit exceeded.' });
     expect(chainDown.message).toContain(SECRET); // what viem says
-    const { lobby, url } = await start({ isSettled: async () => { throw chainDown; }, settleByReferee: async () => '0x', settle: async () => '0x' });
+    const { lobby, url } = await start({ isSettled: async () => { throw chainDown; }, settleByReferee: async () => '0x', settle: async () => '0x', refuses: async () => null });
     const [a, b] = [0, 1].map(() => new ForkfallClient(url, privateKeyToAccount(generatePrivateKey())));
     // The queue's agent check needs the chain; the settlement after the match is what fails here.
     vi.spyOn(Chain.prototype, 'isAgent').mockResolvedValue(false);
@@ -149,6 +153,19 @@ describe('when the RPC is down', () => {
     // ...nor from a match saved before errors were cleaned up.
     lobby.get(id).referee = { state: 'failed', attempts: 3, error: chainDown.message };
     expect(await (await fetch(`${url}/v1/matches/${id}`)).text()).not.toContain(SECRET);
+  });
+
+  it('says whose signature the contract refuses, and nothing when it can’t ask', async () => {
+    const settler = refereeSettler(new Chain(book, rpcUrl), privateKeyToAccount(generatePrivateKey()))!;
+    const result = { matchId: pad('0x1'), playerA: addr(8), playerB: addr(9), winner: addr(8), deckA: pad('0x0'), deckB: pad('0x0'), mode: 0, season: 0, turns: 3, logHash: pad('0x2') };
+    const ask = () => settler.refuses(result, '0x11', '0x22', '0x33');
+    expect(await ask()).toBeNull();
+    rpc.revert = encodeErrorResult({ abi: matchSettlementAbi, errorName: 'BadSignature', args: [addr(9)] });
+    expect(await ask()).toBe(addr(9));
+    rpc.revert = encodeErrorResult({ abi: matchSettlementAbi, errorName: 'AlreadySettled', args: [pad('0x1')] });
+    expect(await ask()).toBeNull();
+    rpc.up = false;
+    await expect(ask()).rejects.toThrow();
   });
 
   it('cleans any error text, and keeps the part that helps', () => {
